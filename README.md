@@ -8,7 +8,7 @@ You see live view on the big screen, change the camera's settings, take the pict
 
 It looks and works like mLibrary: the camera and your projects on the left, the picture in the middle, details in a side panel you can hide. Everything is one click or one key.
 
-- **Connect.** Cameras on the network appear in the sidebar by themselves; click one. mCapture reconnects to the last camera when it opens. A ZR, Z8, Z9 or Zf shows a code the first time: check it, click Yes, press OK on the camera. The Z 7II needs nothing.
+- **Connect.** Plug the camera in with a USB-C cable and mCapture connects by itself; or over Wi-Fi, where cameras on the network appear in the sidebar and you click one. mCapture reconnects to the last camera when it opens. A ZR, Z8, Z9 or Zf shows a code the first time: check it, click Yes, press OK on the camera. The Z 7II needs nothing.
 - **Shoot.** Click the picture to focus there, as on an iPhone. Shutter, aperture, ISO and exposure compensation sit under the picture; click one for its list or scroll over it like the camera's dial. The copper button (or Space) takes the picture. The rest of the camera's settings are in the side panel.
 - **Check.** Each shot shows for three seconds as it lands, labelled In focus, Slightly soft, Focus missed the subject or Out of focus, and flagged when highlights are clipped. Double-click to see it at 100% from the full-resolution file; click to move around. Click any thumbnail to keep a shot on screen.
 - **Rate.** One to five stars (or the keys 1–5), the heart for a favourite and the cross to reject. Lightroom reads them from the `.xmp` beside each raw file: the stars as its rating, a reject as rejected and a favourite as the keyword Favourite. The filmstrip shows all shots, three stars and up, or favourites.
@@ -22,7 +22,7 @@ Everything above has been run end to end against a **simulated Nikon camera** (`
 
 **It has not yet met a real camera.** The protocol follows libgphoto2 and the ZR pairing sequence documented in libgphoto2 issue #1314, but Nikon bodies differ in small ways. The first session with your Z 7II and ZR is where the rough edges will show. Run the engine from the terminal with `RUST_LOG=debug`, and send me what it prints when something misbehaves.
 
-- **D810:** it has no built-in Wi-Fi, so it needs USB. USB is the next step: it goes through Apple's ImageCaptureCore framework on both Mac and iPad.
+- **USB** goes through Apple's ImageCaptureCore framework on both Mac and iPad (`crates/ptp/src/usb.rs`). It has been type-checked and built, not yet run with a camera on a cable. It is also how the D810, which has no built-in Wi-Fi, connects.
 - **Sharpness scores** are tuned on the simulator. Expect to adjust the scale (`SHARP_SCALE` in `crates/engine/src/analysis.rs`) after a real product, food and portrait session.
 - **Bonjour on iPad** needs a multicast entitlement from Apple; until then the iPad finds cameras by scanning the network, which works.
 

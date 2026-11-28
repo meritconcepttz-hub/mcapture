@@ -40,7 +40,17 @@ Apple only lets apps onto an iPad through the App Store or TestFlight. mCapture 
 
 New versions appear in TestFlight by themselves. Each TestFlight build works for 90 days; releasing a new version resets that.
 
-## Connecting the camera
+## Connecting the camera by USB cable (simplest)
+
+1. On the camera, open **Network menu › USB** and choose **MTP/PTP**. If the camera is connected to a computer over Wi-Fi, end that first (**Connect to computer › Network settings › End current connection**): the camera won't take USB while Wi-Fi is in use.
+2. Plug the camera into the Mac (or the iPad's USB-C port) with a USB-C **data** cable. A charge-only cable powers the camera but won't connect it.
+3. mCapture finds the camera and connects by itself. The first time, macOS or iPadOS asks whether mCapture may use the camera: allow it.
+
+If Photos or Image Capture opens when you plug the camera in, close it. To stop that, open Image Capture, choose the camera, and set **Connecting this camera opens** to **No application**.
+
+The Mac keeps its own Wi-Fi and internet, live view is quicker, and each RAW file arrives in a second or two.
+
+## Connecting the camera over Wi-Fi
 
 You set the camera up once. These are the Nikon ZR's menus; other Z cameras are close.
 

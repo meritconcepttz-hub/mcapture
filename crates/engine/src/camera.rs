@@ -79,6 +79,11 @@ async fn open(
     host: &str,
     port: u16,
 ) -> Result<(Opened, mpsc::UnboundedReceiver<Event>), Error> {
+    // A camera on a USB cable: no pairing, the session opens through Apple's camera framework.
+    if let Some(id) = host.strip_prefix("usb:") {
+        let (link, events) = ptp::usb::open(id).await?;
+        return Ok((Opened::Ready(Camera::over(link).await?), events));
+    }
     let (guid, name) = guid_and_name(e);
     let paired = paired_check(e);
     Camera::open(host, port, guid, &name, &paired).await
@@ -235,7 +240,7 @@ async fn pair(
         match rx.recv().await? {
             Cmd::PairConfirm => break,
             Cmd::Cancel | Cmd::Disconnect => {
-                camera.client.shutdown().await;
+                camera.shutdown().await;
                 e.update_status(|s| {
                     s.phase = "idle".into();
                     s.pair_code.clear();
@@ -263,13 +268,13 @@ async fn pair(
         _ = wait_cancel(rx) => false,
     };
     if !confirmed {
-        camera.client.shutdown().await;
+        camera.shutdown().await;
         fail(e, "Pairing was not confirmed on the camera.".into());
         return None;
     }
     {
         let mut st = e.store.lock().unwrap();
-        let g = store::hex(&camera.client.camera.guid);
+        let g = store::hex(&camera.guid);
         if !st.settings.paired.contains(&g) {
             st.settings.paired.push(g);
         }
@@ -277,7 +282,7 @@ async fn pair(
     }
     // The camera resets the connection and restarts its Wi-Fi: close
     // without CloseSession and come back with the same GUID.
-    camera.client.shutdown().await;
+    camera.shutdown().await;
     drop(camera);
     e.update_status(|s| {
         s.phase = "reconnecting".into();
@@ -325,13 +330,13 @@ async fn run_session(
     if descs.is_empty() {
         // A body that answers the handshake but refuses property reads has
         // usually lost its pairing (the profile was reset on the camera).
-        let g = store::hex(&cam.client.camera.guid);
+        let g = store::hex(&cam.guid);
         {
             let mut st = e.store.lock().unwrap();
             st.settings.paired.retain(|p| *p != g);
             st.save_settings();
         }
-        cam.client.shutdown().await;
+        cam.shutdown().await;
         fail(e, "The camera connected but would not share its settings. If it is a ZR, Z8, Z9 or Zf, connect again to pair.".into());
         return End::ByUser;
     }

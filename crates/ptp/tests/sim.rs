@@ -70,7 +70,7 @@ async fn zr_pin_pairing_then_reconnect() {
     let (opened, mut events) = Camera::open("127.0.0.1", addr.port(), GUID, "test", &|_| false).await.unwrap();
     let Opened::NeedsPairing { camera, code } = opened else { panic!("ZR should ask for pairing") };
     assert_eq!(code.len(), 4);
-    let cam_guid = camera.client.camera.guid;
+    let cam_guid = camera.guid;
     camera.confirm_pairing().await.unwrap();
     let e = tokio::time::timeout(Duration::from_secs(3), events.recv()).await.unwrap().unwrap();
     assert_eq!(e.code, ev::DEVICE_INFO_CHANGED);

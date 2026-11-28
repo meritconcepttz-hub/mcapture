@@ -20,6 +20,8 @@ export interface AppState {
   share: Share;
   transfers: Record<string, { done: number; total: number }>;
   found: Found[];
+  /** Cameras on a USB cable. */
+  usb: Found[];
   searching: boolean;
   toasts: Toast[];
   /** Bumped each time a new shot finishes arriving. */
@@ -40,6 +42,7 @@ const initial: AppState = {
   share: { on: false, url: "", error: "" },
   transfers: {},
   found: [],
+  usb: [],
   searching: false,
   toasts: [],
   arrivals: 0,
@@ -134,6 +137,7 @@ function hello(m: any) {
     projects: m.projects ?? [],
     folder: m.folder ?? "",
     share: m.share ?? state.share,
+    usb: m.usb ?? state.usb,
   });
   // Reconnect to the last camera by itself, once, when the app opens.
   if (!helloSeen && state.role === "operator" && state.status.phase === "idle" && state.settings.lastHost) {
@@ -175,6 +179,9 @@ function onMessage(m: any) {
     }
     case "transfer":
       set((s) => ({ transfers: { ...s.transfers, [m.id]: { done: m.done, total: m.total } } }));
+      break;
+    case "usb":
+      set({ usb: m.cameras });
       break;
     case "discovered":
       set({ found: m.cameras, searching: false });

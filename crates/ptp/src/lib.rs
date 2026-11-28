@@ -6,7 +6,9 @@ pub mod nikon;
 pub mod ptpip;
 pub mod sim;
 pub mod tiff;
+pub mod transport;
 pub mod types;
+pub mod usb;
 
 #[derive(thiserror::Error, Debug)]
 pub enum Error {

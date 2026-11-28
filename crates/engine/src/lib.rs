@@ -76,6 +76,8 @@ pub struct Engine {
     pub cmd: mpsc::UnboundedSender<Cmd>,
     pub share: Mutex<Share>,
     pub share_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
+    /// Cameras on a USB cable now.
+    pub usb: Mutex<Vec<discovery::Found>>,
     /// Facts for "Copy support details": what the camera said, the last error.
     pub diag: Mutex<serde_json::Map<String, Value>>,
 }
@@ -136,6 +138,7 @@ impl Engine {
             "projects": store.projects(),
             "folder": store.dir.to_string_lossy(),
             "share": *self.share.lock().unwrap(),
+            "usb": *self.usb.lock().unwrap(),
             "platform": std::env::consts::OS,
         })
     }
@@ -160,8 +163,42 @@ pub async fn start(config: Config) -> anyhow::Result<(Arc<Engine>, SocketAddr)> 
         share: Mutex::new(Share::default()),
         share_task: Mutex::new(None),
         diag: Mutex::new(Default::default()),
+        usb: Mutex::new(vec![]),
     });
     tokio::spawn(camera::run(engine.clone(), rx));
+    tokio::spawn(watch_usb(engine.clone()));
     let addr = server::serve_operator(engine.clone(), config.bind).await?;
     Ok((engine, addr))
+}
+
+/// Cameras plugged in by cable: list them, and connect to one by itself when
+/// nothing else is connected.
+async fn watch_usb(e: Arc<Engine>) {
+    let mut rx = ptp::usb::watch();
+    while let Some(ev) = rx.recv().await {
+        match ev {
+            ptp::usb::UsbEvent::Added { id, name } => {
+                let host = format!("usb:{id}");
+                {
+                    let mut list = e.usb.lock().unwrap();
+                    list.retain(|f| f.host != host);
+                    list.push(discovery::Found { name: name.clone(), host: host.clone(), port: 0, paired: None, via: "usb".into() });
+                }
+                e.send(json!({"t": "usb", "cameras": *e.usb.lock().unwrap()}));
+                let phase = e.status.lock().unwrap().phase.clone();
+                if phase == "idle" || phase == "error" {
+                    let _ = e.cmd.send(Cmd::Connect { host, port: 0, quiet: false });
+                }
+            }
+            ptp::usb::UsbEvent::Removed { id } => {
+                let host = format!("usb:{id}");
+                e.usb.lock().unwrap().retain(|f| f.host != host);
+                e.send(json!({"t": "usb", "cameras": *e.usb.lock().unwrap()}));
+            }
+            ptp::usb::UsbEvent::Denied => e.toast(
+                "warn",
+                "mCapture is not allowed to control cameras on USB. On a Mac: System Settings › Privacy & Security, allow mCapture. On an iPad: Settings › Apps › mCapture.",
+            ),
+        }
+    }
 }

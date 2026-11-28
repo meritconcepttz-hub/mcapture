@@ -14,3 +14,11 @@ tracing = "0.1.44"
 
 [dev-dependencies]
 tokio = { version = "1.54.1", features = ["full", "test-util"] }
+
+[target.'cfg(target_vendor = "apple")'.dependencies]
+block2 = "0.6"
+dispatch2 = "0.3"
+objc2 = "0.6"
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["CGImage"] }
+objc2-foundation = { version = "0.3", features = ["NSData", "NSError", "NSString", "NSArray", "NSDictionary"] }
+objc2-image-capture-core = "0.3.2"

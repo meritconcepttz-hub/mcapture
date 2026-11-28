@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+  <key>NSCameraUsageDescription</key>
+  <string>mCapture controls your Nikon camera over the USB cable: live view, settings and taking pictures.</string>
   <key>NSLocalNetworkUsageDescription</key>
   <string>mCapture connects to your Nikon camera over Wi-Fi and lets client screens on this network follow the shoot.</string>
   <key>NSBonjourServices</key>

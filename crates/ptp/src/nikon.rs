@@ -8,6 +8,7 @@ use tokio::sync::mpsc;
 
 use crate::codec::Reader;
 use crate::ptpip::{Progress, PtpIpClient, Response};
+use crate::transport::Transport;
 use crate::types::*;
 use crate::Error;
 
@@ -16,8 +17,11 @@ use crate::Error;
 pub const CHUNK: u32 = 2 * 1024 * 1024;
 
 pub struct Camera {
-    pub client: Arc<PtpIpClient>,
+    /// Wi-Fi (PTP/IP) or USB: the commands are the same.
+    pub link: Arc<dyn Transport>,
     pub info: DeviceInfo,
+    /// The camera's own identity, as pairing remembers it (Wi-Fi only).
+    pub guid: [u8; 16],
 }
 
 /// What the camera said when we opened a session.
@@ -46,6 +50,7 @@ impl Camera {
         // Only a camera we have not paired with before is asked for a code:
         // asking a paired body again would start a new pairing.
         let try_pairing = !paired(&client.camera.guid);
+        let guid = client.camera.guid;
         let r = client.transact(op::OPEN_SESSION, &[1], None).await?;
         if r.code != rc::OK && r.code != rc::SESSION_ALREADY_OPEN {
             r.ok()?;
@@ -61,7 +66,7 @@ impl Camera {
         }
 
         let info = DeviceInfo::parse(&client.transact(op::GET_DEVICE_INFO, &[], None).await?.ok()?.data)?;
-        let camera = Camera { client, info };
+        let camera = Camera { link: client, info, guid };
         Ok((
             match code {
                 Some(code) => Opened::NeedsPairing { camera, code },
@@ -75,7 +80,7 @@ impl Camera {
     /// camera then asks them to confirm on its own screen and sends
     /// DeviceInfoChanged (0x4008) when they do.
     pub async fn confirm_pairing(&self) -> Result<(), Error> {
-        self.client.transact(op::NIKON_PAIRING_CONFIRM, &[rc::OK as u32], None).await?.ok()?;
+        self.link.exchange(op::NIKON_PAIRING_CONFIRM, &[rc::OK as u32], None, None).await?.ok()?;
         Ok(())
     }
 
@@ -89,7 +94,7 @@ impl Camera {
     }
 
     async fn simple(&self, code: u16, params: &[u32]) -> Result<Response, Error> {
-        self.client.transact(code, params, None).await?.ok()
+        self.link.exchange(code, params, None, None).await?.ok()
     }
 
     pub async fn prop_desc(&self, code: u16) -> Result<PropDesc, Error> {
@@ -98,7 +103,7 @@ impl Camera {
 
     pub async fn set_prop(&self, code: u16, value: &PropValue) -> Result<(), Error> {
         let data = value.to_bytes();
-        self.client.transact(op::SET_DEVICE_PROP_VALUE, &[code as u32], Some(&data)).await?.ok()?;
+        self.link.exchange(op::SET_DEVICE_PROP_VALUE, &[code as u32], Some(&data), None).await?.ok()?;
         Ok(())
     }
 
@@ -106,7 +111,7 @@ impl Camera {
     pub async fn wait_ready(&self, max: Duration) -> Result<(), Error> {
         let start = tokio::time::Instant::now();
         loop {
-            let r = self.client.transact(op::NIKON_DEVICE_READY, &[], None).await?;
+            let r = self.link.exchange(op::NIKON_DEVICE_READY, &[], None, None).await?;
             match r.code {
                 rc::OK => return Ok(()),
                 // Cameras that do not know DeviceReady are taken as ready.
@@ -122,7 +127,7 @@ impl Camera {
     }
 
     pub async fn start_live_view(&self) -> Result<(), Error> {
-        let r = self.client.transact(op::NIKON_START_LIVE_VIEW, &[], None).await?;
+        let r = self.link.exchange(op::NIKON_START_LIVE_VIEW, &[], None, None).await?;
         if r.code != rc::OK && r.code != rc::DEVICE_BUSY {
             r.ok()?;
         }
@@ -130,13 +135,13 @@ impl Camera {
     }
 
     pub async fn end_live_view(&self) -> Result<(), Error> {
-        let _ = self.client.transact(op::NIKON_END_LIVE_VIEW, &[], None).await?;
+        let _ = self.link.exchange(op::NIKON_END_LIVE_VIEW, &[], None, None).await?;
         Ok(())
     }
 
     /// One live view frame: the JPEG and the bytes of Nikon's header before it.
     pub async fn live_view_frame(&self) -> Result<LiveFrame, Error> {
-        let r = self.client.transact(op::NIKON_GET_LIVE_VIEW_IMAGE, &[], None).await?;
+        let r = self.link.exchange(op::NIKON_GET_LIVE_VIEW_IMAGE, &[], None, None).await?;
         match r.code {
             rc::OK => LiveFrame::split(r.data),
             rc::DEVICE_BUSY => Err(Error::Busy),
@@ -154,9 +159,9 @@ impl Camera {
             // only 0x90C0. Over Wi-Fi some bodies list neither in DeviceInfo,
             // so ask and fall back rather than trusting the list.
             let af = if autofocus { 0xFFFF_FFFE } else { 0xFFFF_FFFF };
-            let mut r = self.client.transact(op::NIKON_CAPTURE_REC_IN_MEDIA, &[af, to_sdram as u32], None).await?;
+            let mut r = self.link.exchange(op::NIKON_CAPTURE_REC_IN_MEDIA, &[af, to_sdram as u32], None, None).await?;
             if r.code == rc::OPERATION_NOT_SUPPORTED || r.code == rc::PARAMETER_NOT_SUPPORTED {
-                r = self.client.transact(op::NIKON_CAPTURE_SDRAM, &[0xFFFF_FFFF], None).await?;
+                r = self.link.exchange(op::NIKON_CAPTURE_SDRAM, &[0xFFFF_FFFF], None, None).await?;
             }
             match r.code {
                 rc::OK => return Ok(()),
@@ -183,7 +188,7 @@ impl Camera {
     /// Drive focus by `steps`. Positive is towards infinity.
     pub async fn manual_focus(&self, steps: i32) -> Result<(), Error> {
         let dir = if steps >= 0 { 2 } else { 1 };
-        let r = self.client.transact(op::NIKON_MF_DRIVE, &[dir, steps.unsigned_abs()], None).await?;
+        let r = self.link.exchange(op::NIKON_MF_DRIVE, &[dir, steps.unsigned_abs()], None, None).await?;
         match r.code {
             rc::OK | rc::NIKON_MF_DRIVE_STEP_END | rc::NIKON_MF_DRIVE_STEP_INSUFFICIENT => {
                 let _ = self.wait_ready(Duration::from_secs(3)).await;
@@ -195,7 +200,7 @@ impl Camera {
 
     /// Nikon's event queue (polled; complements the PTP/IP event channel).
     pub async fn check_events(&self) -> Result<Vec<Event>, Error> {
-        let r = self.client.transact(op::NIKON_CHECK_EVENT, &[], None).await?;
+        let r = self.link.exchange(op::NIKON_CHECK_EVENT, &[], None, None).await?;
         if r.code == rc::OK { parse_nikon_events(&r.data) } else { Ok(vec![]) }
     }
 
@@ -209,12 +214,12 @@ impl Camera {
         // Some bodies refuse GetPartialObject on SDRAM images: fall back to GetObject.
         while (out.len() as u32) < size {
             let want = CHUNK.min(size - out.len() as u32);
-            let r = self.client.transact(op::GET_PARTIAL_OBJECT, &[handle, out.len() as u32, want], None).await?;
+            let r = self.link.exchange(op::GET_PARTIAL_OBJECT, &[handle, out.len() as u32, want], None, None).await?;
             if r.code == rc::OPERATION_NOT_SUPPORTED && out.is_empty() {
                 let base = 0u64;
                 let total = size as u64;
                 let f = move |n: u64, _t: u64| progress(base + n, total);
-                let r = self.client.transact_with(op::GET_OBJECT, &[handle], None, Some(&f)).await?.ok()?;
+                let r = self.link.exchange(op::GET_OBJECT, &[handle], None, Some(&f)).await?.ok()?;
                 return Ok(r.data);
             }
             let r = r.ok()?;
@@ -234,13 +239,28 @@ impl Camera {
     }
 
     pub async fn delete_sdram_image(&self, handle: u32) -> Result<(), Error> {
-        let _ = self.client.transact(op::NIKON_DEL_IMAGE_SDRAM, &[handle], None).await?;
+        let _ = self.link.exchange(op::NIKON_DEL_IMAGE_SDRAM, &[handle], None, None).await?;
         Ok(())
     }
 
     pub async fn close(&self) {
-        let _ = self.client.transact(op::CLOSE_SESSION, &[], None).await;
-        self.client.shutdown().await;
+        let _ = self.link.exchange(op::CLOSE_SESSION, &[], None, None).await;
+        self.link.shutdown().await;
+    }
+
+    /// Close the link without CloseSession (what a camera about to restart its Wi-Fi expects).
+    pub async fn shutdown(&self) {
+        self.link.shutdown().await;
+    }
+
+    /// A camera on a USB cable: the session is opened through the link.
+    pub async fn over(link: Arc<dyn Transport>) -> Result<Camera, Error> {
+        let r = link.exchange(op::OPEN_SESSION, &[1], None, None).await?;
+        if r.code != rc::OK && r.code != rc::SESSION_ALREADY_OPEN {
+            r.ok()?;
+        }
+        let info = DeviceInfo::parse(&link.exchange(op::GET_DEVICE_INFO, &[], None, None).await?.ok()?.data)?;
+        Ok(Camera { link, info, guid: [0; 16] })
     }
 }
 

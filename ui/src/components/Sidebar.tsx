@@ -50,7 +50,9 @@ export function Sidebar({ onSettings, onShare }: { onSettings: () => void; onSha
 
 function CameraSection() {
   const status = useApp((s) => s.status);
-  const found = useApp((s) => s.found);
+  const wifi = useApp((s) => s.found);
+  const usb = useApp((s) => s.usb);
+  const found = [...usb, ...wifi];
   const searching = useApp((s) => s.searching);
   const battery = useApp((s) => s.props.find((p) => p.key === "battery"));
   const connected = status.phase === "connected";
@@ -75,8 +77,8 @@ function CameraSection() {
         <button className="side-row two" aria-current={connected} onClick={goLive}>
           <span className={`dot ${connected ? "on" : "wait"}`} />
           <span className="grow">
-            <span className="t">{status.model || status.host}</span>
-            <span className="sub">{connected ? status.host : status.phase === "pairing" || status.phase === "confirming" ? "Pairing" : status.phase === "reconnecting" ? "Reconnecting" : "Connecting"}</span>
+            <span className="t">{status.model || where(status.host)}</span>
+            <span className="sub">{connected ? where(status.host) : status.phase === "pairing" || status.phase === "confirming" ? "Pairing" : status.phase === "reconnecting" ? "Reconnecting" : "Connecting"}</span>
           </span>
           {connected && battery && <span className="num">{battery.text}</span>}
         </button>
@@ -88,7 +90,7 @@ function CameraSection() {
             <IconCamera />
             <span className="grow">
               <span className="t">{c.name}</span>
-              <span className="sub">{c.host}</span>
+              <span className="sub">{where(c.host)}</span>
             </span>
           </button>
         ))}
@@ -208,4 +210,9 @@ function qrSvg(text: string) {
   q.addData(text);
   q.make();
   return q.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
+}
+
+/** Where a camera is, in words: its address, or the cable. */
+export function where(host: string) {
+  return host.startsWith("usb:") ? "USB cable" : host;
 }

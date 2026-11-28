@@ -6,6 +6,7 @@ import { IconCheck, IconWarn } from "./Icons";
 import { Item, Popup } from "./Menu";
 import { FavReject, Stars } from "./Readout";
 import { useCurrentShot, verdictOf } from "./Viewer";
+import { where } from "./Sidebar";
 
 /** The side panel, as mLibrary's: the camera's other settings while live, the shot's details in review. */
 export function Inspector() {
@@ -27,7 +28,7 @@ function CameraInfo() {
     <>
       <div className="panel-name">
         {status.model}
-        <span>{status.host}</span>
+        <span>{where(status.host)}</span>
       </div>
       <div className="panel-label">Settings</div>
       <dl className="props">

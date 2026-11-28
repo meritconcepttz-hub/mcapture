@@ -1,11 +1,14 @@
 import { useState } from "react";
 import { send, useApp } from "../api";
 import { IconCamera } from "./Icons";
+import { where } from "./Sidebar";
 
 /** The viewer until a camera is connected: pick it, or pair it. */
 export function Connect() {
   const status = useApp((s) => s.status);
-  const found = useApp((s) => s.found);
+  const wifi = useApp((s) => s.found);
+  const usb = useApp((s) => s.usb);
+  const found = [...usb, ...wifi];
   const [addr, setAddr] = useState("");
   const [typing, setTyping] = useState(false);
   const go = (host: string, port?: number) => send({ t: "connect", host: host.trim(), ...(port ? { port } : {}) });
@@ -35,7 +38,7 @@ export function Connect() {
   }
 
   if (status.phase === "confirming" || status.phase === "connecting" || status.phase === "reconnecting") {
-    const text = status.phase === "confirming" ? "Press OK on the camera" : status.phase === "connecting" ? `Connecting to ${status.model || status.host}` : `Reconnecting to ${status.model || "the camera"}`;
+    const text = status.phase === "confirming" ? "Press OK on the camera" : status.phase === "connecting" ? `Connecting to ${status.model || where(status.host)}` : `Reconnecting to ${status.model || "the camera"}`;
     return (
       <div className="empty center" aria-live="polite">
         <span className="spinner" style={{ width: 22, height: 22 }} />
@@ -51,7 +54,7 @@ export function Connect() {
   return (
     <div className="empty">
       <h1>Connect your camera</h1>
-      <p className="lead">Turn on the camera's Wi-Fi connection to this computer, and it appears here.</p>
+      <p className="lead">Plug the camera in with a USB-C cable, or turn on its Wi-Fi connection to this computer. It appears here.</p>
       {status.phase === "error" && <p className="error" role="alert">{status.error}</p>}
       <div className="cams">
         {found.map((c) => (
@@ -59,7 +62,7 @@ export function Connect() {
             <IconCamera />
             <span className="grow">
               <b style={{ fontWeight: 500 }}>{c.name}</b>
-              <span className="sub">{c.host}</span>
+              <span className="sub">{where(c.host)}</span>
             </span>
             <span className="btn small">Connect</span>
           </button>
