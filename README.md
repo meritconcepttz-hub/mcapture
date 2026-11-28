@@ -30,7 +30,7 @@ Everything above has been run end to end against a **simulated Nikon camera** (`
 You need Xcode (with its command line tools), Rust (`curl https://sh.rustup.rs -sSf | sh`) and Node.js 20 or newer.
 
 ```bash
-git clone <this repository> mcapture && cd mcapture
+git clone https://github.com/meritconcepttz-hub/mcapture && cd mcapture
 npm install && npm --prefix ui install
 npm run build:ui
 ```
