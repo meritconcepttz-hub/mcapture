@@ -396,11 +396,12 @@ pub fn write_xmp(dir: &Path, shot: &Shot) {
         .rsplit_once('.')
         .map(|(s, _)| s)
         .unwrap_or(&raw.name);
-    // Favourite reads as five stars in Lightroom, Reject as its own rejected (-1).
-    let rating: i32 = match shot.pick {
-        1 => 5,
-        -1 => -1,
-        _ => shot.rating as i32,
+    // Stars are Lightroom's rating, Reject its rejected (-1), and a favourite a keyword.
+    let rating: i32 = if shot.pick == -1 { -1 } else { shot.rating as i32 };
+    let keywords = if shot.pick == 1 {
+        "\n   <dc:subject><rdf:Bag><rdf:li>Favourite</rdf:li></rdf:Bag></dc:subject>"
+    } else {
+        ""
     };
     let label = if shot.label.is_empty() {
         String::new()
@@ -417,7 +418,7 @@ pub fn write_xmp(dir: &Path, shot: &Shot) {
 <x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="mCapture">
  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
   <rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmp:Rating="{rating}"{label}>
-   <dc:description><rdf:Alt><rdf:li xml:lang="x-default">{note}</rdf:li></rdf:Alt></dc:description>
+   <dc:description><rdf:Alt><rdf:li xml:lang="x-default">{note}</rdf:li></rdf:Alt></dc:description>{keywords}
   </rdf:Description>
  </rdf:RDF>
 </x:xmpmeta>

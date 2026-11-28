@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { media, openIn, rate, useApp } from "../api";
+import { media, openIn, rate, stars, useApp } from "../api";
 import type { Shot } from "../types";
 import { setView, showShot, useView } from "../view";
 import { IconHeart, IconReject } from "./Icons";
 import { ContextMenu, Item, Separator } from "./Menu";
 
-export function visible(shots: Shot[], favorites: boolean) {
-  return favorites ? shots.filter((s) => s.pick === 1) : shots;
+export function visible(shots: Shot[], filter: "all" | "favorites" | "rated") {
+  if (filter === "favorites") return shots.filter((s) => s.pick === 1);
+  if (filter === "rated") return shots.filter((s) => s.rating >= 3 && s.pick !== -1);
+  return shots;
 }
 
 export function Filmstrip() {
@@ -14,8 +16,8 @@ export function Filmstrip() {
   const role = useApp((s) => s.role);
   const platform = useApp((s) => s.platform);
   const transfers = useApp((s) => s.transfers);
-  const { shotId, mode, favorites, ghostId } = useView((v) => v);
-  const list = useMemo(() => visible(shots, favorites), [shots, favorites]);
+  const { shotId, mode, filter, ghostId } = useView((v) => v);
+  const list = useMemo(() => visible(shots, filter), [shots, filter]);
   const current = mode === "review" || role === "client" ? (shotId ?? shots[shots.length - 1]?.id) : null;
   const strip = useRef<HTMLOListElement>(null);
   const [menu, setMenu] = useState<{ at: [number, number]; shot: Shot } | null>(null);
@@ -33,10 +35,13 @@ export function Filmstrip() {
           {favs > 0 && `, ${favs} favourite${favs === 1 ? "" : "s"}`}
         </span>
         <div className="seg" role="group" aria-label="Show">
-          <button aria-pressed={!favorites} onClick={() => setView({ favorites: false })}>
+          <button aria-pressed={filter === "all"} onClick={() => setView({ filter: "all" })}>
             All
           </button>
-          <button aria-pressed={favorites} onClick={() => setView({ favorites: true })}>
+          <button aria-pressed={filter === "rated"} onClick={() => setView({ filter: "rated" })} title="Three stars and up">
+            ★ 3+
+          </button>
+          <button aria-pressed={filter === "favorites"} onClick={() => setView({ filter: "favorites" })}>
             Favourites
           </button>
         </div>
@@ -64,6 +69,7 @@ export function Filmstrip() {
                     <IconHeart filled />
                   </span>
                 )}
+                {s.rating > 0 && s.pick !== -1 && <span className="stars-mini">{"★".repeat(s.rating)}</span>}
                 {s.pick === -1 && (
                   <span className="mark rej">
                     <IconReject />
@@ -78,7 +84,7 @@ export function Filmstrip() {
             </li>
           );
         })}
-        {!list.length && <li className="strip-empty">{favorites ? "Shots you mark with the heart appear here." : "Shots appear here as you take them."}</li>}
+        {!list.length && <li className="strip-empty">{filter === "favorites" ? "Shots you mark with the heart appear here." : filter === "rated" ? "Shots with three stars or more appear here." : "Shots appear here as you take them."}</li>}
       </ol>
       {menu && (
         <ContextMenu at={menu.at} onClose={() => setMenu(null)}>
@@ -88,6 +94,12 @@ export function Filmstrip() {
           <Item checked={menu.shot.pick === -1} onSelect={() => rate(menu.shot.id, menu.shot.pick === -1 ? 0 : -1)} hint="⌫">
             Reject
           </Item>
+          <Separator />
+          {[5, 4, 3, 2, 1].map((n) => (
+            <Item key={n} checked={menu.shot.rating === n} onSelect={() => stars(menu.shot.id, menu.shot.rating === n ? 0 : n)} hint={String(n)}>
+              {"★".repeat(n)}
+            </Item>
+          ))}
           {role === "operator" && (
             <>
               <Separator />

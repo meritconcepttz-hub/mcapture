@@ -1,4 +1,4 @@
-import { rate, send, useApp } from "../api";
+import { rate, send, stars, useApp } from "../api";
 import type { Prop, Shot } from "../types";
 import { useView } from "../view";
 import { IconCheck, IconHeart, IconReject, IconWarn } from "./Icons";
@@ -94,7 +94,21 @@ function ShotLine({ shot }: { shot?: Shot }) {
           {v.text}
         </span>
       )}
+      <Stars shot={shot} />
       <FavReject shot={shot} />
+    </div>
+  );
+}
+
+/** One to five stars; clicking the current number of stars clears them. */
+export function Stars({ shot, large }: { shot: Shot; large?: boolean }) {
+  return (
+    <div className={`stars ${large ? "large" : ""}`} role="radiogroup" aria-label="Rating">
+      {[1, 2, 3, 4, 5].map((n) => (
+        <button key={n} role="radio" aria-checked={shot.rating === n} className={n <= shot.rating ? "on" : ""} onClick={() => stars(shot.id, shot.rating === n ? 0 : n)} aria-label={`${n} star${n > 1 ? "s" : ""}`} title={`${n} (key ${n})`}>
+          ★
+        </button>
+      ))}
     </div>
   );
 }

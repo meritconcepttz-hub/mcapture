@@ -68,7 +68,7 @@ export function SettingsSheet({ open, onClose }: { open: boolean; onClose: () =>
       </label>
       <div className="panel-label">Where shots are saved</div>
       <p className="sharelink">{folder}</p>
-      <p className="panel-note">Favourites reach Lightroom as five stars, and rejected shots as rejected.</p>
+      <p className="panel-note">Stars and rejects reach Lightroom from the .xmp file beside each raw, and favourites as the keyword Favourite.</p>
       <div className="row">
         {platform === "macos" && (
           <button className="btn outline" onClick={() => openIn("folder")}>

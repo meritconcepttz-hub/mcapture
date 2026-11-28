@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { getState, rate, send, useApp } from "./api";
+import { getState, rate, send, stars, useApp } from "./api";
 import { getView, goLive, setView, showShot, useView } from "./view";
 import { Sidebar, ShareSheet } from "./components/Sidebar";
 import { Bar } from "./components/Bar";
@@ -98,7 +98,7 @@ function useKeys(openSettings: () => void) {
       const s = getState();
       const v = getView();
       const operator = s.role === "operator";
-      const shots = visible(s.shots, v.favorites);
+      const shots = visible(s.shots, v.filter);
       const curId = v.shotId ?? s.shots[s.shots.length - 1]?.id;
       const cur = shots.findIndex((x) => x.id === curId);
       const shot = shots[cur];
@@ -118,6 +118,14 @@ function useKeys(openSettings: () => void) {
         case "Backspace":
         case "Delete":
           if (reviewing && shot) rate(shot.id, shot.pick === -1 ? 0 : -1), setView({ held: true });
+          break;
+        case "0":
+        case "1":
+        case "2":
+        case "3":
+        case "4":
+        case "5":
+          if (reviewing && shot) stars(shot.id, Number(e.key)), setView({ held: true });
           break;
         case "z":
         case "Z":

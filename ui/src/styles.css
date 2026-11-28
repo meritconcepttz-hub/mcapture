@@ -300,6 +300,15 @@ button.rv[aria-expanded="true"] { background: hsl(var(--accent)); }
 .rej.on { color: hsl(var(--status-red)); }
 .readout .menu .menu-item { font-family: var(--font-mono); font-size: 14px; }
 
+/* Stars: neutral when empty, white when set, like Lightroom's. */
+.stars { display: inline-flex; gap: 0; margin-right: 4px; }
+.stars button { border: 0; background: none; padding: 2px 3px; font-size: 17px; line-height: 1; color: hsl(var(--foreground) / 0.22); cursor: pointer; border-radius: 4px; }
+.stars button.on { color: hsl(var(--foreground)); }
+.stars button:hover { color: hsl(var(--foreground) / 0.7); }
+.stars.large button { font-size: 22px; padding: 2px 4px; }
+.stars.large { margin: 0 0 2px -4px; }
+.thumb .stars-mini { position: absolute; right: 5px; bottom: 3px; font-size: 10px; letter-spacing: -1px; color: #fff; text-shadow: 0 1px 2px rgb(0 0 0 / 0.8); }
+
 /* The shutter: the one copper control, as large as a thumb. */
 .shutter { width: 48px; height: 48px; margin-left: 10px; border-radius: 50%; border: 2px solid hsl(var(--foreground) / 0.9); background: none; padding: 3px; cursor: pointer; flex: none; }
 .shutter span { display: block; width: 100%; height: 100%; border-radius: 50%; background: hsl(var(--primary)); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.2); transition: transform 0.08s; }

@@ -17,7 +17,8 @@ export interface ViewState {
   inspector: boolean;
   /** Zoomed to 100% around this point of the shot. */
   zoom: [number, number] | null;
-  favorites: boolean;
+  /** Which shots the filmstrip shows. */
+  filter: "all" | "favorites" | "rated";
   /** The person chose this shot: don't jump back to live view. */
   held: boolean;
 }
@@ -43,7 +44,7 @@ let v: ViewState = {
   ghostId: null,
   inspector: false,
   zoom: null,
-  favorites: false,
+  filter: "all",
   held: false,
   ...load(),
 };

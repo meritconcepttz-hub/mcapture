@@ -79,9 +79,13 @@ impl Camera {
         Ok(())
     }
 
+    /// The model as people write it: Nikon reports the Z 7II as "Z 7_2".
     pub fn model(&self) -> String {
         let m = self.info.model.trim();
-        if m.is_empty() { "Nikon camera".into() } else { m.to_string() }
+        if m.is_empty() {
+            return "Nikon camera".into();
+        }
+        m.replace("_2", "II").replace("_3", "III")
     }
 
     async fn simple(&self, code: u16, params: &[u32]) -> Result<Response, Error> {

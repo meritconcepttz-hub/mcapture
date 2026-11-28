@@ -32,7 +32,7 @@ async fn z7ii_live_view_capture_and_download() {
     let addr = sim::spawn(quick(SimConfig::z7ii()), "127.0.0.1:0").await.unwrap();
     let (opened, _events) = Camera::open("127.0.0.1", addr.port(), GUID, "test", &|_| false).await.unwrap();
     let Opened::Ready(cam) = opened else { panic!("Z 7II should not ask for pairing") };
-    assert_eq!(cam.model(), "Z 7_2");
+    assert_eq!(cam.model(), "Z 7II");
 
     let iso = cam.prop_desc(prop::ISO).await.unwrap();
     assert_eq!(iso.current, PropValue::U16(100));

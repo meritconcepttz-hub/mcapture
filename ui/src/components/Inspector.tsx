@@ -4,7 +4,7 @@ import { useView } from "../view";
 import { Histogram } from "./Histogram";
 import { IconCheck, IconWarn } from "./Icons";
 import { Item, Popup } from "./Menu";
-import { FavReject } from "./Readout";
+import { FavReject, Stars } from "./Readout";
 import { useCurrentShot, verdictOf } from "./Viewer";
 
 /** The side panel, as mLibrary's: the camera's other settings while live, the shot's details in review. */
@@ -112,6 +112,8 @@ function ShotInfo({ shot }: { shot: Shot }) {
           <Histogram r={a.histR} g={a.histG} b={a.histB} l={a.histL} scaled />
         </div>
       )}
+      <div className="panel-label">Rating</div>
+      <Stars shot={shot} large />
       <div className="panel-actions">
         <FavReject shot={shot} labels />
       </div>

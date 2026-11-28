@@ -11,7 +11,7 @@ It looks and works like mLibrary: the camera and your projects on the left, the 
 - **Connect.** Cameras on the network appear in the sidebar by themselves; click one. mCapture reconnects to the last camera when it opens. A ZR, Z8, Z9 or Zf shows a code the first time: check it, click Yes, press OK on the camera. The Z 7II needs nothing.
 - **Shoot.** Click the picture to focus there, as on an iPhone. Shutter, aperture, ISO and exposure compensation sit under the picture; click one for its list or scroll over it like the camera's dial. The copper button (or Space) takes the picture. The rest of the camera's settings are in the side panel.
 - **Check.** Each shot shows for three seconds as it lands, labelled In focus, Slightly soft, Focus missed the subject or Out of focus, and flagged when highlights are clipped. Double-click to see it at 100% from the full-resolution file; click to move around. Click any thumbnail to keep a shot on screen.
-- **Keep or reject.** The heart marks a favourite and the cross rejects. Lightroom reads them from the `.xmp` beside each raw file as five stars and as rejected.
+- **Rate.** One to five stars (or the keys 1–5), the heart for a favourite and the cross to reject. Lightroom reads them from the `.xmp` beside each raw file: the stars as its rating, a reject as rejected and a favourite as the keyword Favourite. The filmstrip shows all shots, three stars and up, or favourites.
 - **View.** Grid, focus peaking, clipping, histogram and crop guides (4:5, 1:1, 9:16, 16:9, 2:3) are in the View menu. Right-click a thumbnail to lay it over live view, to match angles across a product series, or to open it in Photoshop, Lightroom or Affinity.
 - **Projects.** One folder per project in `Pictures/mCapture`; switch or start one from the sidebar. Files are named by project and number (or by date, or as the camera names them).
 - **Share with client.** One click shows a QR code. A client or art director on the same Wi-Fi follows the shoot on their iPad or phone and can mark favourites; they cannot touch the camera.
@@ -86,6 +86,7 @@ Shots taken on the iPad are in the Files app under On My iPad › mCapture.
 | Space | Take a picture |
 | L | Live view or the last shot |
 | ← → | Previous or next shot |
+| 1–5, 0 | Stars, or none |
 | F | Favourite |
 | Delete | Reject |
 | Z | 100% at the focus point |

@@ -233,3 +233,8 @@ export function focusAt(x: number, y: number) {
 export function rate(id: string, pick: number) {
   send({ t: "rate", id, pick });
 }
+
+/** Stars, 0 to 5 (0 clears them). */
+export function stars(id: string, rating: number) {
+  send({ t: "rate", id, rating });
+}
