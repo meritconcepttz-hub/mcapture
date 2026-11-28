@@ -1,14 +1,148 @@
-pub fn add(left: u64, right: u64) -> u64 {
-    left + right
+//! mCapture's engine: drives the camera, keeps the shots, and serves the
+//! interface (HTTP + WebSocket) to the app window and to client screens.
+//!
+//! The same engine runs inside the Mac and iPad apps (Tauri) and on its
+//! own (`mcapture-engine`) for development in a browser.
+
+pub mod analysis;
+pub mod camera;
+pub mod discovery;
+pub mod media;
+pub mod props;
+pub mod server;
+pub mod store;
+
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+use bytes::Bytes;
+use serde::Serialize;
+use serde_json::{json, Value};
+use tokio::sync::{broadcast, mpsc};
+
+pub use camera::Cmd;
+
+#[derive(Clone, Debug)]
+pub struct Config {
+    /// Where projects are saved (one folder each).
+    pub root: PathBuf,
+    /// Where settings live.
+    pub data: PathBuf,
+    /// The operator's address (normally 127.0.0.1).
+    pub bind: SocketAddr,
+    /// Serve the interface from this folder instead of the embedded copy.
+    pub ui_dir: Option<PathBuf>,
+    /// The name the camera shows for this computer.
+    pub host_name: String,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+#[derive(Clone)]
+pub enum Out {
+    Text(Arc<str>),
+    Frame(Bytes),
+}
 
-    #[test]
-    fn it_works() {
-        let result = add(2, 2);
-        assert_eq!(result, 4);
+#[derive(Serialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Status {
+    /// idle, connecting, pairing, confirming, connected, reconnecting, error
+    pub phase: String,
+    pub host: String,
+    pub model: String,
+    pub serial: String,
+    pub error: String,
+    pub pair_code: String,
+    pub live_view: bool,
+    pub busy: bool,
+    pub af: (f32, f32),
+    pub lv_size: (u32, u32),
+}
+
+#[derive(Serialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Share {
+    pub on: bool,
+    pub url: String,
+    pub error: String,
+}
+
+pub struct Engine {
+    pub config: Config,
+    pub hub: broadcast::Sender<Out>,
+    pub store: Mutex<store::Store>,
+    pub status: Mutex<Status>,
+    pub props: Mutex<Vec<props::PropView>>,
+    pub cmd: mpsc::UnboundedSender<Cmd>,
+    pub share: Mutex<Share>,
+    pub share_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
+}
+
+impl Engine {
+    pub fn send(&self, v: Value) {
+        let _ = self.hub.send(Out::Text(v.to_string().into()));
     }
+
+    pub fn toast(&self, level: &str, text: impl Into<String>) {
+        self.send(json!({"t": "toast", "level": level, "text": text.into()}));
+    }
+
+    pub fn update_status(&self, f: impl FnOnce(&mut Status)) {
+        let s = {
+            let mut st = self.status.lock().unwrap();
+            f(&mut st);
+            st.clone()
+        };
+        self.send(json!({"t": "status", "status": s}));
+    }
+
+    pub fn publish_props(&self, list: Vec<props::PropView>) {
+        *self.props.lock().unwrap() = list.clone();
+        self.send(json!({"t": "props", "props": list}));
+    }
+
+    pub fn publish_shot(&self, shot: &store::Shot) {
+        self.send(json!({"t": "shot", "shot": shot}));
+    }
+
+    pub fn snapshot(&self, role: &str) -> Value {
+        let store = self.store.lock().unwrap();
+        let mut settings = serde_json::to_value(&store.settings).unwrap_or_default();
+        if let Some(o) = settings.as_object_mut() {
+            o.remove("guid");
+            o.remove("paired");
+        }
+        json!({
+            "t": "hello",
+            "role": role,
+            "status": *self.status.lock().unwrap(),
+            "props": *self.props.lock().unwrap(),
+            "shots": store.shots,
+            "settings": settings,
+            "projects": store.projects(),
+            "folder": store.dir.to_string_lossy(),
+            "share": *self.share.lock().unwrap(),
+            "platform": std::env::consts::OS,
+        })
+    }
+}
+
+/// Start the engine and its operator server. Returns once it is listening.
+pub async fn start(config: Config) -> anyhow::Result<(Arc<Engine>, SocketAddr)> {
+    let store = store::Store::open(config.root.clone(), config.data.clone())?;
+    let (hub, _) = broadcast::channel(64);
+    let (cmd, rx) = mpsc::unbounded_channel();
+    let engine = Arc::new(Engine {
+        config: config.clone(),
+        hub,
+        store: Mutex::new(store),
+        status: Mutex::new(Status { phase: "idle".into(), af: (0.5, 0.5), ..Default::default() }),
+        props: Mutex::new(vec![]),
+        cmd,
+        share: Mutex::new(Share::default()),
+        share_task: Mutex::new(None),
+    });
+    tokio::spawn(camera::run(engine.clone(), rx));
+    let addr = server::serve_operator(engine.clone(), config.bind).await?;
+    Ok((engine, addr))
 }

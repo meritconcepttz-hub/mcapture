@@ -40,7 +40,7 @@ impl Camera {
         port: u16,
         guid: [u8; 16],
         name: &str,
-        paired: &dyn Fn(&[u8; 16]) -> bool,
+        paired: &(dyn Fn(&[u8; 16]) -> bool + Send + Sync),
     ) -> Result<(Opened, mpsc::UnboundedReceiver<Event>), Error> {
         let (client, events) = PtpIpClient::connect(host, port, guid, name, Duration::from_secs(6)).await?;
         // Only a camera we have not paired with before is asked for a code:
