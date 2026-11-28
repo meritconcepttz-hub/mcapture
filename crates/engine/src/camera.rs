@@ -66,6 +66,9 @@ fn explain(err: &Error) -> String {
         Error::InitFail(1) => "This camera is paired with another computer on its current network profile. On the camera, open Network menu › Connect to computer › Network settings, create a new profile for this device (or choose the one you paired before), then connect again.".into(),
         Error::InitFail(r) => format!("The camera refused the connection (reason {r}). Check that it is set to Connect to computer › Camera control."),
         Error::Io(io) if io.kind() == std::io::ErrorKind::ConnectionRefused => "Nothing answered at that address. Check that the camera's Connect to computer is on and the profile is connected (shown in green).".into(),
+        // macOS answers "no route to host" (65) when the app is not allowed on the local network.
+        Error::Io(io) if io.raw_os_error() == Some(65) || io.kind() == std::io::ErrorKind::HostUnreachable || io.kind() == std::io::ErrorKind::PermissionDenied => "This device is not letting mCapture reach the local network. On a Mac: System Settings › Privacy & Security › Local Network, turn on mCapture. On an iPad: Settings › Apps › mCapture › Local Network.".into(),
+        Error::Io(io) if io.kind() == std::io::ErrorKind::NetworkUnreachable => "This device is not on a network. Join the same Wi-Fi as the camera, or the camera's own Wi-Fi.".into(),
         Error::Timeout => "The camera did not answer. Check that this device and the camera are on the same Wi-Fi network.".into(),
         other => other.to_string(),
     }

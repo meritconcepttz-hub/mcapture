@@ -42,9 +42,11 @@ New versions appear in TestFlight by themselves. Each TestFlight build works for
 
 ## Connecting the camera
 
-1. Put the camera and the Mac or iPad on the same Wi-Fi.
-2. On the camera: **Network menu › Connect to computer**, Connection type **Camera control**, then **Network settings › Create profile › Search for Wi-Fi network**, and choose the same Wi-Fi.
-3. When the profile shows in green, the camera appears in mCapture's sidebar. Click it.
-4. A ZR, Z8, Z9 or Zf shows a code the first time: check it matches, click **Yes, pair**, and press OK on the camera.
+You set the camera up once. These are the Nikon ZR's menus; other Z cameras are close.
 
-Away from Wi-Fi, choose **Direct connection to computer** in step 2, join the camera's own Wi-Fi network from the Mac or iPad, and use **Connect by address** with 192.168.1.1.
+1. On the camera, turn **Airplane mode** off, and end any **Connect to smart device** (SnapBridge) connection: the camera talks to one kind of device at a time.
+2. Open **Network menu › Connect to computer**. If there is a **Connection type**, choose **Camera control**.
+3. Choose **Network settings › Create profile**, keep the name, then **Search for Wi-Fi network** and pick the Wi-Fi the Mac or iPad is on. Enter its password and choose **Obtain automatically**.
+   Away from Wi-Fi, choose **Direct connection to computer** instead, and join the network the camera shows (its name and password are on the camera's screen) from the Mac or iPad.
+4. The camera then says **Start pairing** and asks for Nikon's Wireless Transmitter Utility. You don't need it: leave the camera on that screen and open mCapture. The camera appears in the sidebar within a few seconds. Click it, check the code matches the camera's, click **Yes, pair**, and press OK on the camera.
+5. From then on, switch the profile on in **Connect to computer** (it shows in green) and mCapture connects by itself.

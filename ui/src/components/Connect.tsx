@@ -88,16 +88,23 @@ export function Connect() {
           Connect by address
         </button>
       )}
-      <details className="how">
-        <summary>Set up the camera</summary>
+      <details className="how" open={!found.length}>
+        <summary>Set up the camera (once)</summary>
         <ol>
           <li>
-            Open <b>Network menu › Connect to computer</b> and set <b>Connection type</b> to <b>Camera control</b>.
+            On the camera, turn <b>Airplane mode</b> off and end any <b>Connect to smart device</b> (SnapBridge) connection.
           </li>
           <li>
-            In <b>Network settings</b>, create a profile that joins the same Wi-Fi as this device. In the field, choose <b>Direct connection to computer</b> and join the camera's own network instead.
+            Open <b>Network menu › Connect to computer</b>. If there is a <b>Connection type</b>, choose <b>Camera control</b>.
           </li>
-          <li>When the profile shows in green, the camera appears above.</li>
+          <li>
+            Choose <b>Network settings › Create profile</b>, keep the name, then <b>Search for Wi-Fi network</b> and pick the Wi-Fi this device is on. Enter its password and choose <b>Obtain automatically</b>.
+            Away from Wi-Fi, choose <b>Direct connection to computer</b> instead and join the network the camera shows.
+          </li>
+          <li>
+            When the camera says <b>Start pairing</b> and asks for the Wireless Transmitter Utility, leave it on that screen: mCapture does the pairing. The camera appears above in a few seconds. Click it, check the code matches, click <b>Yes, pair</b> and press OK on the camera.
+          </li>
+          <li>From then on, switch the camera's profile on (it shows in green) and mCapture connects by itself.</li>
         </ol>
       </details>
     </div>
