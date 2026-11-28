@@ -367,17 +367,22 @@ async fn operation(sim: &Shared, conn: u32, host_guid: [u8; 16], code: u16, para
             (rc::OK, None)
         }
         op::NIKON_GET_LIVE_VIEW_IMAGE => {
-            let (scene, size, on) = {
+            let (scene, size, on, af) = {
                 let s = sim.lock().unwrap();
-                (scene(&s), s.cfg.live_size, s.live_view)
+                (scene(&s), s.cfg.live_size, s.live_view, s.af_point)
             };
             if !on {
                 return (rc::NIKON_NOT_LIVE_VIEW, None);
             }
             let jpeg = tokio::task::spawn_blocking(move || encode_jpeg(&render(size.0, size.1, &scene, true), 78)).await.unwrap();
+            // Nikon's header: JPEG size, the whole imaging area, the display
+            // area, and the AF frame, which is in whole-area coordinates.
+            let (ww, wh) = WHOLE;
             let mut data = vec![0u8; 384];
-            data[0..4].copy_from_slice(&size.0.to_be_bytes());
-            data[4..8].copy_from_slice(&size.1.to_be_bytes());
+            let fields = [size.0, size.1, ww, wh, size.0, size.1, ww / 2, wh / 2, 400, 400, (af.0 * ww as f32) as u32, (af.1 * wh as f32) as u32];
+            for (i, v) in fields.iter().enumerate() {
+                data[i * 2..i * 2 + 2].copy_from_slice(&(*v as u16).to_be_bytes());
+            }
             data.extend_from_slice(&jpeg);
             (rc::OK, Some(data))
         }
@@ -394,8 +399,9 @@ async fn operation(sim: &Shared, conn: u32, host_guid: [u8; 16], code: u16, para
             (rc::OK, None)
         }
         op::NIKON_CHANGE_AF_AREA => {
+            // In whole-area coordinates, as the camera takes them.
             let mut s = sim.lock().unwrap();
-            let (w, h) = s.cfg.live_size;
+            let (w, h) = WHOLE;
             s.af_point = ((p0 as f32 / w as f32).clamp(0.0, 1.0), (p1 as f32 / h as f32).clamp(0.0, 1.0));
             (rc::OK, None)
         }
@@ -672,6 +678,8 @@ fn depth_at(x: f32, y: f32) -> f32 {
     }
 }
 
+/// The simulated sensor's live view area, which AF coordinates refer to.
+const WHOLE: (u32, u32) = (6048, 4032);
 const BOTTLE_DEPTH: f32 = 0.42;
 const BOX_DEPTH: f32 = 0.6;
 const FAR_DEPTH: f32 = 0.9;

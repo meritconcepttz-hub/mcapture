@@ -227,7 +227,13 @@ select.pick { height: 30px; width: 100%; border-radius: 8px; border: 1px solid h
 .hit { cursor: crosshair; touch-action: manipulation; }
 .review .hit { cursor: zoom-in; }
 .zoomed .hit { cursor: zoom-out; }
-.zoom-img { object-fit: cover; }
+.zoom { overflow: hidden; background: hsl(var(--stage)); cursor: grab; touch-action: none; }
+.zoom:active { cursor: grabbing; }
+.zoom img { position: absolute; max-width: none; user-select: none; -webkit-user-drag: none; pointer-events: none; }
+.zoom-preview { image-rendering: auto; }
+.hud-corner { top: auto; left: auto; right: 12px; bottom: 12px; border: 0; cursor: pointer; font: inherit; font-size: 12.5px; }
+.hud-corner:hover { background: rgb(18 18 18 / 0.9); }
+button.hud { font: inherit; font-size: 12.5px; border: 0; cursor: pointer; }
 
 .focusmark { position: absolute; width: 64px; height: 64px; transform: translate(-50%, -50%); border: 1.5px solid hsl(var(--brand)); border-radius: 4px; pointer-events: none; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.35); transition: left 0.15s, top 0.15s; }
 .focusmark-ok { border-color: hsl(var(--status-green)); }

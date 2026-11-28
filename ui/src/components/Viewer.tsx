@@ -187,38 +187,25 @@ function Review({ shot }: { shot: Shot }) {
     ctx.putImageData(out, 0, 0);
   }, [loaded, peaking, clipping, src]);
 
-  // 100%: one pixel of the full-resolution picture per pixel of the screen.
-  const dpr = window.devicePixelRatio || 1;
-  const fullW = shot.exif.width || shot.previewW;
-  const fullH = shot.exif.height || shot.previewH;
-  const zw = Math.min(3200, Math.round(size.w * dpr));
-  const zh = Math.min(3200, Math.round(size.h * dpr));
-  const zoomSrc = zoom && shot.status === "ready" ? media(shot, "loupe", `&x=${zoom[0].toFixed(4)}&y=${zoom[1].toFixed(4)}&w=${zw}&h=${zh}`) : null;
-
   const a = shot.analysis;
   const tone = a?.verdict === "sharp" ? "ok" : a?.verdict === "check" ? "warn" : a ? "bad" : "af";
 
   return (
-    <div ref={box} style={{ position: "absolute", inset: 0 }} className={zoomSrc ? "zoomed" : ""}>
-      {zoomSrc ? (
-        <div className="layer" style={{ background: "hsl(var(--stage))" }}>
-          <img className="layer zoom-img" src={zoomSrc} alt={`${shot.name} at 100%`} draggable={false} />
-          <div
-            className="layer hit"
-            onDoubleClick={() => setView({ zoom: null })}
-            onPointerUp={(e) => {
-              // A click moves the 100% view to centre on that spot.
-              if (!zoom || !fullW || !fullH) return;
-              const r = e.currentTarget.getBoundingClientRect();
-              const dx = ((e.clientX - r.left - r.width / 2) * dpr) / fullW;
-              const dy = ((e.clientY - r.top - r.height / 2) * dpr) / fullH;
-              if (Math.abs(dx) + Math.abs(dy) > 0.002) setView({ zoom: [clamp(zoom[0] + dx), clamp(zoom[1] + dy)], held: true });
-            }}
-            title="Click to move. Double-click to see the whole picture."
-          />
-          <div className="hud hud-top">100%</div>
-        </div>
-      ) : (
+    <div
+      ref={box}
+      style={{ position: "absolute", inset: 0 }}
+      className={zoom ? "zoomed" : ""}
+      onWheel={(e) => {
+        // Pinch on a trackpad arrives as a wheel with Ctrl: in to 100% where the fingers are.
+        if (!e.ctrlKey || zoom || !shot.hasPreview) return;
+        if (e.deltaY < 0) {
+          const fit = box.current?.querySelector(".fit") as HTMLElement | null;
+          if (fit) setView({ zoom: fraction({ clientX: e.clientX, clientY: e.clientY, currentTarget: fit }), held: true });
+        }
+      }}
+    >
+      {zoom && shot.hasPreview ? (
+        <Zoomed shot={shot} center={zoom} size={size} />      ) : (
         <Fit aspect={aspect}>
           {src ? (
             <img ref={img} className="layer shot-img" src={src} alt={shot.name} onLoad={() => setLoaded(true)} draggable={false} />
@@ -241,8 +228,100 @@ function Review({ shot }: { shot: Shot }) {
           )}
           {src && shot.status === "incoming" && <div className="hud hud-bottom">Full file arriving</div>}
           {a && <VerdictHud shot={shot} />}
+          {src && (
+            <button className="hud hud-corner pointer" onClick={() => setView({ zoom: shot.af, held: true })} title="See it at 100% (Z, double-click or pinch)">
+              100%
+            </button>
+          )}
         </Fit>
       )}
+    </div>
+  );
+}
+
+/** The shot at 100%: one pixel of the picture per pixel of the screen. The
+ * preview, scaled up, shows straight away; the full-resolution crop replaces
+ * it as soon as it arrives. Drag or scroll to move; double-click, pinch or
+ * Esc to see the whole picture again. */
+function Zoomed({ shot, center, size }: { shot: Shot; center: [number, number]; size: { w: number; h: number } }) {
+  const dpr = window.devicePixelRatio || 1;
+  const [full, setFull] = useState<[number, number]>([shot.exif.width || shot.previewW || 1, shot.exif.height || shot.previewH || 1]);
+  const [c, setC] = useState(center);
+  const [crop, setCrop] = useState<{ url: string; x: number; y: number; w: number; h: number } | null>(null);
+  const drag = useRef<{ x: number; y: number; c: [number, number]; moved: boolean } | null>(null);
+  useEffect(() => setC(center), [center]);
+
+  const cssW = full[0] / dpr;
+  const cssH = full[1] / dpr;
+  // Keep the picture covering the view where it can.
+  const fit = (v: number, span: number, view: number) => (span <= view ? 0.5 : Math.min(1 - view / 2 / span, Math.max(view / 2 / span, v)));
+  const cx = fit(c[0], cssW, size.w);
+  const cy = fit(c[1], cssH, size.h);
+  const left = size.w / 2 - cx * cssW;
+  const top = size.h / 2 - cy * cssH;
+
+  // Fetch the full-resolution crop for where the view has settled.
+  const zw = Math.min(3200, Math.round(size.w * dpr));
+  const zh = Math.min(3200, Math.round(size.h * dpr));
+  useEffect(() => {
+    if (shot.status !== "ready" || !size.w) return;
+    const ctl = new AbortController();
+    const url = media(shot, "loupe", `&x=${center[0].toFixed(4)}&y=${center[1].toFixed(4)}&w=${zw}&h=${zh}`);
+    fetch(url, { signal: ctl.signal })
+      .then(async (r) => {
+        if (!r.ok) return;
+        const at = (r.headers.get("x-crop") || "").split(",").map(Number);
+        const blob = await r.blob();
+        if (at.length === 4 && at[2] > 0) setFull([at[2], at[3]]);
+        setCrop((old) => {
+          if (old) URL.revokeObjectURL(old.url);
+          return { url: URL.createObjectURL(blob), x: at[0] || 0, y: at[1] || 0, w: zw, h: zh };
+        });
+      })
+      .catch(() => {});
+    return () => ctl.abort();
+  }, [shot.id, shot.ver, shot.status, center[0], center[1], zw, zh]); // eslint-disable-line
+
+  const settle = (next: [number, number]) => setView({ zoom: [clamp(next[0]), clamp(next[1])], held: true });
+  return (
+    <div
+      className="layer zoom"
+      onPointerDown={(e) => {
+        e.currentTarget.setPointerCapture(e.pointerId);
+        drag.current = { x: e.clientX, y: e.clientY, c: [cx, cy], moved: false };
+      }}
+      onPointerMove={(e) => {
+        const d = drag.current;
+        if (!d) return;
+        const dx = e.clientX - d.x;
+        const dy = e.clientY - d.y;
+        if (Math.abs(dx) + Math.abs(dy) > 3) d.moved = true;
+        setC([clamp(d.c[0] - dx / cssW), clamp(d.c[1] - dy / cssH)]);
+      }}
+      onPointerUp={() => {
+        const d = drag.current;
+        drag.current = null;
+        if (d?.moved) settle([cx, cy]);
+      }}
+      onWheel={(e) => {
+        if (e.ctrlKey) {
+          if (e.deltaY > 0) setView({ zoom: null });
+          return;
+        }
+        // Two fingers on a trackpad move around the picture.
+        const next: [number, number] = [clamp(cx + e.deltaX / cssW), clamp(cy + e.deltaY / cssH)];
+        setC(next);
+        window.clearTimeout((Zoomed as any).t);
+        (Zoomed as any).t = window.setTimeout(() => settle(next), 250);
+      }}
+      onDoubleClick={() => setView({ zoom: null })}
+      title="Drag to move. Double-click to see the whole picture."
+    >
+      <img className="zoom-preview" src={media(shot, "preview.jpg")} alt="" draggable={false} style={{ left, top, width: cssW, height: cssH }} />
+      {crop && <img className="zoom-crop" src={crop.url} alt={`${shot.name} at 100%`} draggable={false} style={{ left: left + crop.x / dpr, top: top + crop.y / dpr, width: crop.w / dpr, height: crop.h / dpr }} />}
+      <button className="hud hud-top pointer" onClick={() => setView({ zoom: null })} onPointerDown={(e) => e.stopPropagation()} title="See the whole picture (Esc)">
+        Fit
+      </button>
     </div>
   );
 }

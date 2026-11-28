@@ -152,6 +152,7 @@ async fn connect(e: &Arc<Engine>, rx: &mut mpsc::UnboundedReceiver<Cmd>, host: S
 }
 
 fn fail(e: &Engine, msg: String) {
+    e.note("lastError", json!(msg));
     e.update_status(|s| {
         s.phase = "error".into();
         s.error = msg;
@@ -289,6 +290,8 @@ async fn pair(
 
 struct Live {
     on: AtomicBool,
+    /// The coordinate space the camera takes AF positions in: the whole
+    /// imaging area from the frame header, or the JPEG size if there is none.
     size: Mutex<(u32, u32)>,
 }
 
@@ -415,7 +418,7 @@ async fn run_session(
                     }
                     Cmd::Autofocus => match cam.autofocus().await {
                         Ok(()) => {}
-                        Err(err) if err.code() == Some(rc::NIKON_OUT_OF_FOCUS) => e.toast("warn", "The camera could not focus there."),
+                        Err(err) if err.code() == Some(rc::NIKON_OUT_OF_FOCUS) => e.toast("warn", "The camera couldn't lock focus there. Try a spot with more contrast or light."),
                         Err(err) if err.code() == Some(rc::NIKON_INVALID_STATUS) => e.toast("info", "The lens is set to manual focus."),
                         Err(err) if err.is_fatal() => break End::Lost(err.to_string()),
                         Err(err) => e.toast("warn", err.to_string()),
@@ -519,6 +522,7 @@ async fn live_view(
     fatal: mpsc::UnboundedSender<String>,
 ) {
     let mut started = false;
+    let mut seen_header = false;
     let mut warned = false;
     loop {
         let on = live.on.load(Ordering::SeqCst);
@@ -550,7 +554,14 @@ async fn live_view(
         let t = Instant::now();
         match cam.live_view_frame().await {
             Ok(f) => {
-                if let Some(sz) = jpeg_size(&f.jpeg) {
+                let jpeg = jpeg_size(&f.jpeg);
+                let info = ptp::nikon::LiveInfo::parse(&f.header, jpeg);
+                if !seen_header {
+                    seen_header = true;
+                    let head: String = f.header.iter().take(48).map(|b| format!("{b:02x}")).collect();
+                    e.note("liveViewHeader", json!({ "bytes": f.header.len(), "start": head, "parsed": info.map(|i| format!("{i:?}")) }));
+                }
+                if let Some(sz) = info.map(|i| i.whole).or(jpeg) {
                     let changed = {
                         let mut s = live.size.lock().unwrap();
                         let c = *s != sz;
@@ -559,6 +570,14 @@ async fn live_view(
                     };
                     if changed {
                         e.update_status(|s| s.lv_size = sz);
+                    }
+                }
+                // Show the focus frame where the camera says it is.
+                if let Some(i) = info {
+                    let at = (i.af_center.0 as f32 / i.whole.0 as f32, i.af_center.1 as f32 / i.whole.1 as f32);
+                    let cur = e.status.lock().unwrap().af;
+                    if (at.0 - cur.0).abs() > 0.01 || (at.1 - cur.1).abs() > 0.01 {
+                        e.update_status(|s| s.af = at);
                     }
                 }
                 let mut frame = Vec::with_capacity(f.jpeg.len() + 1);

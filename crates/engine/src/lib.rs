@@ -76,11 +76,25 @@ pub struct Engine {
     pub cmd: mpsc::UnboundedSender<Cmd>,
     pub share: Mutex<Share>,
     pub share_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
+    /// Facts for "Copy support details": what the camera said, the last error.
+    pub diag: Mutex<serde_json::Map<String, Value>>,
 }
 
 impl Engine {
     pub fn send(&self, v: Value) {
         let _ = self.hub.send(Out::Text(v.to_string().into()));
+    }
+
+    pub fn note(&self, key: &str, v: Value) {
+        self.diag.lock().unwrap().insert(key.into(), v);
+    }
+
+    pub fn diagnostics(&self) -> Value {
+        let mut d = self.diag.lock().unwrap().clone();
+        d.insert("version".into(), json!(env!("CARGO_PKG_VERSION")));
+        d.insert("os".into(), json!(format!("{} {}", std::env::consts::OS, std::env::consts::ARCH)));
+        d.insert("status".into(), serde_json::to_value(&*self.status.lock().unwrap()).unwrap_or_default());
+        Value::Object(d)
     }
 
     pub fn toast(&self, level: &str, text: impl Into<String>) {
@@ -145,6 +159,7 @@ pub async fn start(config: Config) -> anyhow::Result<(Arc<Engine>, SocketAddr)> 
         cmd,
         share: Mutex::new(Share::default()),
         share_task: Mutex::new(None),
+        diag: Mutex::new(Default::default()),
     });
     tokio::spawn(camera::run(engine.clone(), rx));
     let addr = server::serve_operator(engine.clone(), config.bind).await?;

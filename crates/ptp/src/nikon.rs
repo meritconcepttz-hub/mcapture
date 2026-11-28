@@ -270,6 +270,52 @@ pub struct LiveFrame {
     pub jpeg: Vec<u8>,
 }
 
+/// What Nikon's live view header says about the frame: the size of the whole
+/// imaging area (the coordinate space ChangeAfArea uses) and where the AF
+/// frame is in it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LiveInfo {
+    pub jpeg: (u32, u32),
+    pub whole: (u32, u32),
+    pub af_center: (u32, u32),
+    pub af_size: (u32, u32),
+}
+
+impl LiveInfo {
+    /// The header starts: JPEG width, height, whole width, height, display
+    /// width, height, display centre x, y, AF frame width, height, AF centre
+    /// x, y, as 16-bit values (big-endian on the bodies documented; the other
+    /// order is tried too). Only believed when the numbers make sense.
+    pub fn parse(header: &[u8], jpeg: Option<(u32, u32)>) -> Option<Self> {
+        if header.len() < 24 {
+            return None;
+        }
+        for big in [true, false] {
+            let u = |i: usize| -> u32 {
+                let b = [header[i], header[i + 1]];
+                (if big { u16::from_be_bytes(b) } else { u16::from_le_bytes(b) }) as u32
+            };
+            let info = LiveInfo { jpeg: (u(0), u(2)), whole: (u(4), u(6)), af_size: (u(16), u(18)), af_center: (u(20), u(22)) };
+            let (ww, wh) = info.whole;
+            if !(320..=20000).contains(&ww) || !(200..=20000).contains(&wh) {
+                continue;
+            }
+            if let Some((jw, jh)) = jpeg {
+                let a = jw as f32 / jh.max(1) as f32;
+                let b = ww as f32 / wh as f32;
+                if (a / b - 1.0).abs() > 0.2 || ww < jw / 2 {
+                    continue;
+                }
+            }
+            if info.af_center.0 > ww || info.af_center.1 > wh {
+                continue;
+            }
+            return Some(info);
+        }
+        None
+    }
+}
+
 impl LiveFrame {
     /// Nikon puts a model-specific header before the JPEG; find the JPEG by
     /// its start-of-image marker.
@@ -293,6 +339,20 @@ mod tests {
         assert_eq!(parse_pairing_code(&encode_pairing_code("0937")).as_deref(), Some("0937"));
         assert_eq!(parse_pairing_code(&[]), None);
         assert_eq!(parse_pairing_code(&[1, 0, 0, 0, 0x31]), None);
+    }
+
+    #[test]
+    fn live_info_from_a_nikon_header() {
+        let mut h = vec![0u8; 384];
+        for (i, v) in [1024u16, 682, 6048, 4032, 1024, 682, 3024, 2016, 400, 400, 3000, 2100].iter().enumerate() {
+            h[i * 2..i * 2 + 2].copy_from_slice(&v.to_be_bytes());
+        }
+        let info = LiveInfo::parse(&h, Some((1024, 682))).unwrap();
+        assert_eq!(info.whole, (6048, 4032));
+        assert_eq!(info.af_center, (3000, 2100));
+        // Nonsense is not believed.
+        assert!(LiveInfo::parse(&[0u8; 384], Some((1024, 682))).is_none());
+        assert!(LiveInfo::parse(&[1, 2, 3], None).is_none());
     }
 
     #[test]

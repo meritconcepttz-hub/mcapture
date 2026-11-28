@@ -54,6 +54,7 @@ fn router(ctx: Ctx) -> Router {
         .route("/media/{id}/{kind}", get(media))
         .route("/api/state", get(state))
         .route("/api/open", post(open_in))
+        .route("/api/diagnostics", get(diagnostics))
         .fallback(get(asset))
         .with_state(ctx)
 }
@@ -80,6 +81,13 @@ async fn state(State(ctx): State<Ctx>, Query(q): Query<KeyQ>) -> Response {
         return StatusCode::FORBIDDEN.into_response();
     }
     Json(ctx.engine.snapshot(ctx.role)).into_response()
+}
+
+async fn diagnostics(State(ctx): State<Ctx>) -> Response {
+    if ctx.role != "operator" {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    Json(ctx.engine.diagnostics()).into_response()
 }
 
 async fn asset(State(ctx): State<Ctx>, uri: axum::http::Uri) -> Response {
@@ -177,7 +185,14 @@ async fn media(
                 q.h.unwrap_or(s).clamp(200, 3200),
             );
             return match tokio::task::spawn_blocking(move || loupe(&key, &file, x, y, w, h)).await {
-                Ok(Some(jpeg)) => typed(jpeg, "loupe.jpg", true),
+                Ok(Some((jpeg, ox, oy, fw, fh))) => {
+                    // Where the crop sits in the full picture, so the screen can place it exactly.
+                    let mut r = typed(jpeg, "loupe.jpg", true);
+                    if let Ok(v) = HeaderValue::from_str(&format!("{ox},{oy},{fw},{fh}")) {
+                        r.headers_mut().insert("x-crop", v);
+                    }
+                    r
+                }
                 _ => StatusCode::NOT_FOUND.into_response(),
             };
         }
@@ -206,7 +221,8 @@ async fn media(
 static LOUPE_CACHE: std::sync::Mutex<Vec<(String, Arc<image::RgbImage>)>> =
     std::sync::Mutex::new(Vec::new());
 
-fn loupe(key: &str, file: &std::path::Path, x: f32, y: f32, cw: u32, ch: u32) -> Option<Vec<u8>> {
+/// A crop at full resolution, with where it sits: (jpeg, x, y, full width, full height).
+fn loupe(key: &str, file: &std::path::Path, x: f32, y: f32, cw: u32, ch: u32) -> Option<(Vec<u8>, u32, u32, u32, u32)> {
     let cached = LOUPE_CACHE
         .lock()
         .unwrap()
@@ -242,7 +258,7 @@ fn loupe(key: &str, file: &std::path::Path, x: f32, y: f32, cw: u32, ch: u32) ->
     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 92)
         .encode_image(&crop)
         .ok()?;
-    Some(out)
+    Some((out, cx, cy, w, h))
 }
 
 #[derive(Deserialize)]

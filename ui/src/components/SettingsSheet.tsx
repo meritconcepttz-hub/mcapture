@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { openIn, send, useApp } from "../api";
+import { openIn, send, toast, useApp } from "../api";
 
 const NAMES = [
   { value: "{project}_{seq}", text: "Project and number", example: (p: string) => `${p}_0042.NEF` },
@@ -69,6 +69,23 @@ export function SettingsSheet({ open, onClose }: { open: boolean; onClose: () =>
       <div className="panel-label">Where shots are saved</div>
       <p className="sharelink">{folder}</p>
       <p className="panel-note">Stars and rejects reach Lightroom from the .xmp file beside each raw, and favourites as the keyword Favourite.</p>
+      <div className="panel-label">Help</div>
+      <button
+        className="link"
+        onClick={async () => {
+          const r = await fetch("/api/diagnostics").catch(() => null);
+          const text = r?.ok ? JSON.stringify(await r.json(), null, 2) : "";
+          try {
+            await navigator.clipboard.writeText(text);
+            toast("ok", "Support details copied. Paste them into your message.");
+          } catch {
+            toast("warn", "Could not copy the support details.");
+          }
+        }}
+      >
+        Copy support details
+      </button>
+      <p className="panel-note">What the camera reported and the last error, to paste when something does not work.</p>
       <div className="row">
         {platform === "macos" && (
           <button className="btn outline" onClick={() => openIn("folder")}>
