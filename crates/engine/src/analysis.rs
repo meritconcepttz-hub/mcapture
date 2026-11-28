@@ -65,9 +65,11 @@ pub fn analyse(img: &RgbImage, af: (f32, f32)) -> Analysis {
     let highlights = hi as f32 * 100.0 / n as f32;
     let shadows = lo as f32 * 100.0 / n as f32;
     let mean = (sum / n as f64) as f32;
-    let exposure = if highlights > 2.0 || mean > 185.0 {
+    // High-key (white seamless) and low-key frames are deliberate: only
+    // clipping, or a frame far off either way, counts as a problem.
+    let exposure = if highlights > 2.0 || mean > 235.0 {
         "over"
-    } else if shadows > 8.0 || mean < 55.0 {
+    } else if shadows > 8.0 || mean < 30.0 {
         "under"
     } else {
         "ok"

@@ -57,6 +57,9 @@ fn router(ctx: Ctx) -> Router {
 #[derive(Deserialize, Default)]
 struct KeyQ {
     k: Option<String>,
+    x: Option<f32>,
+    y: Option<f32>,
+    s: Option<u32>,
 }
 
 fn allowed(ctx: &Ctx, q: &KeyQ) -> bool {
@@ -99,22 +102,46 @@ fn typed(body: Vec<u8>, name: &str, immutable: bool) -> Response {
     r
 }
 
+enum Target {
+    File(std::path::PathBuf, String),
+    Loupe(String, std::path::PathBuf),
+    Missing,
+}
+
 async fn media(State(ctx): State<Ctx>, Path((id, kind)): Path<(String, String)>, Query(q): Query<KeyQ>) -> Response {
     if !allowed(&ctx, &q) {
         return StatusCode::FORBIDDEN.into_response();
     }
-    let (path, name) = {
+    let target = {
         let st = ctx.engine.store.lock().unwrap();
-        let Some(shot) = st.get(&id) else { return StatusCode::NOT_FOUND.into_response() };
-        match kind.as_str() {
-            "preview.jpg" => (st.preview_path(&id), "preview.jpg".to_string()),
-            "thumb.jpg" => (st.thumb_path(&id), "thumb.jpg".to_string()),
-            "original" if ctx.role == "operator" => match shot.files.first() {
-                Some(f) => (st.file_path(&f.name), f.name.clone()),
-                None => return StatusCode::NOT_FOUND.into_response(),
+        match st.get(&id) {
+            None => Target::Missing,
+            Some(shot) => match kind.as_str() {
+                "preview.jpg" => Target::File(st.preview_path(&id), "preview.jpg".into()),
+                "thumb.jpg" => Target::File(st.thumb_path(&id), "thumb.jpg".into()),
+                "original" if ctx.role == "operator" => match shot.files.first() {
+                    Some(f) => Target::File(st.file_path(&f.name), f.name.clone()),
+                    None => Target::Missing,
+                },
+                // The largest picture the shot has: a JPEG file, or the full-size preview inside the raw.
+                "loupe" => match shot.files.iter().max_by_key(|f| if f.kind == "jpeg" { f.size * 4 } else { f.size }) {
+                    Some(f) => Target::Loupe(format!("{id}/{}", f.name), st.file_path(&f.name)),
+                    None => Target::Missing,
+                },
+                _ => Target::Missing,
             },
-            _ => return StatusCode::NOT_FOUND.into_response(),
         }
+    };
+    let (path, name) = match target {
+        Target::Missing => return StatusCode::NOT_FOUND.into_response(),
+        Target::Loupe(key, file) => {
+            let (x, y, size) = (q.x.unwrap_or(0.5), q.y.unwrap_or(0.5), q.s.unwrap_or(900).clamp(200, 2000));
+            return match tokio::task::spawn_blocking(move || loupe(&key, &file, x, y, size)).await {
+                Ok(Some(jpeg)) => typed(jpeg, "loupe.jpg", true),
+                _ => StatusCode::NOT_FOUND.into_response(),
+            };
+        }
+        Target::File(p, n) => (p, n),
     };
     match tokio::fs::read(&path).await {
         Ok(b) => {
@@ -129,6 +156,34 @@ async fn media(State(ctx): State<Ctx>, Path((id, kind)): Path<(String, String)>,
         }
         Err(_) => StatusCode::NOT_FOUND.into_response(),
     }
+}
+
+/// Full-resolution pictures recently looked at closely, so moving the
+/// focus check around one shot does not decode it again each time.
+static LOUPE_CACHE: std::sync::Mutex<Vec<(String, Arc<image::RgbImage>)>> = std::sync::Mutex::new(Vec::new());
+
+fn loupe(key: &str, file: &std::path::Path, x: f32, y: f32, size: u32) -> Option<Vec<u8>> {
+    let cached = LOUPE_CACHE.lock().unwrap().iter().find(|(k, _)| k == key).map(|(_, i)| i.clone());
+    let img = match cached {
+        Some(i) => i,
+        None => {
+            let data = std::fs::read(file).ok()?;
+            let jpeg = crate::media::preview_jpeg(&data)?;
+            let img = Arc::new(image::load_from_memory_with_format(jpeg, image::ImageFormat::Jpeg).ok()?.to_rgb8());
+            let mut c = LOUPE_CACHE.lock().unwrap();
+            c.insert(0, (key.to_string(), img.clone()));
+            c.truncate(2);
+            img
+        }
+    };
+    let (w, h) = (img.width(), img.height());
+    let size = size.min(w).min(h);
+    let cx = ((x.clamp(0.0, 1.0) * w as f32) as u32).saturating_sub(size / 2).min(w - size);
+    let cy = ((y.clamp(0.0, 1.0) * h as f32) as u32).saturating_sub(size / 2).min(h - size);
+    let crop = image::imageops::crop_imm(img.as_ref(), cx, cy, size, size).to_image();
+    let mut out = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 92).encode_image(&crop).ok()?;
+    Some(out)
 }
 
 #[derive(Deserialize)]
@@ -341,7 +396,7 @@ async fn share(e: &Arc<Engine>, on: bool) {
         return;
     }
     let key: String = uuid::Uuid::new_v4().simple().to_string()[..8].to_string();
-    let port = e.config.bind.port().wrapping_add(1).max(1024);
+    let port = match e.config.bind.port() { 0 => 8738, p => p.saturating_add(1) };
     let ip = if_addrs::get_if_addrs()
         .ok()
         .and_then(|v| v.into_iter().map(|i| i.ip()).find(|ip| ip.is_ipv4() && !ip.is_loopback() && !matches!(ip, std::net::IpAddr::V4(v4) if v4.is_link_local())))

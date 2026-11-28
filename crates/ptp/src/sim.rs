@@ -815,7 +815,12 @@ fn render(w: u32, h: u32, sc: &Scene, live: bool) -> RgbImage {
         seed ^= seed << 5;
         let noise = ((seed & 0xFFFF) as f32 / 65535.0 - 0.5) * noise_amp;
         let wb = [sc.wb.0, sc.wb.1, sc.wb.2];
-        Rgb(std::array::from_fn(|q| ((out[q] * wb[q] * gain + noise).clamp(0.0, 1.0) * 255.0).round() as u8))
+        Rgb(std::array::from_fn(|q| {
+            // A soft shoulder, like a sensor's highlight headroom.
+            let x = out[q] * wb[q] * gain * 0.92 + noise;
+            let y = if x < 0.82 { x } else { 0.82 + 0.18 * (1.0 - (-(x - 0.82) / 0.18).exp()) };
+            (y.clamp(0.0, 1.0) * 255.0).round() as u8
+        }))
     })
 }
 

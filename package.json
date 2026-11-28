@@ -1,0 +1,22 @@
+{
+  "name": "mcapture",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "sim": "cargo run -p engine --release --bin mcapture-engine -- --sim z7ii --ui ui/dist",
+    "sim:zr": "cargo run -p engine --release --bin mcapture-engine -- --sim zr --ui ui/dist",
+    "engine": "cargo run -p engine --release --bin mcapture-engine -- --ui ui/dist",
+    "ui": "npm --prefix ui run dev",
+    "build:ui": "npm --prefix ui run build",
+    "test": "cargo test",
+    "tauri": "tauri",
+    "mac": "tauri build --bundles app,dmg",
+    "mac:dev": "npm run build:ui && tauri dev",
+    "ipad:init": "tauri ios init",
+    "ipad": "npm run build:ui && tauri ios dev",
+    "ipad:build": "tauri ios build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.12.6"
+  }
+}
