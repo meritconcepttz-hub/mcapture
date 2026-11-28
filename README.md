@@ -26,12 +26,18 @@ Everything above has been run end to end against a **simulated Nikon camera** (`
 - **Sharpness scores** are tuned on the simulator. Expect to adjust the scale (`SHARP_SCALE` in `crates/engine/src/analysis.rs`) after a real product, food and portrait session.
 - **Bonjour on iPad** needs a multicast entitlement from Apple; until then the iPad finds cameras by scanning the network, which works.
 
-## Run it on your Mac
-
-You need Xcode (with its command line tools), Rust (`curl https://sh.rustup.rs -sSf | sh`) and Node.js 20 or newer.
+## Install it on your Mac
 
 ```bash
 git clone https://github.com/meritconcepttz-hub/mcapture && cd mcapture
+./scripts/install-mac.sh
+```
+
+It installs Rust if needed, builds mCapture and puts it in Applications. It needs Apple's command line tools (`xcode-select --install`) and Node.js 20 or newer. The first time mCapture looks for a camera, macOS asks to let it find devices on your local network: allow it.
+
+## Develop on your Mac
+
+```bash
 npm install && npm --prefix ui install
 npm run build:ui
 ```
