@@ -1,0 +1,50 @@
+# Installing mCapture
+
+## On a Mac
+
+1. Open the newest release: https://github.com/meritconcepttz-hub/mcapture/releases/latest
+2. Download **mCapture.dmg**, open it, and drag **mCapture** onto **Applications**.
+3. Open mCapture from Applications. If macOS says it cannot check it for malware, click **Done**, then open **System Settings › Privacy & Security**, scroll down and click **Open Anyway**. You do this once.
+4. When it asks to find devices on your local network, click **Allow**. Without it, mCapture cannot see the camera.
+
+It runs on Apple Silicon and Intel Macs with macOS 13 or later.
+
+The warning in step 3 goes away once the Mac app is signed with the company's Developer ID: add the signing secrets listed at the top of `.github/workflows/mac.yml`.
+
+## On an iPad
+
+Apple only lets apps onto an iPad through the App Store or TestFlight. mCapture goes through TestFlight. You set it up once, in a browser, and after that every new version arrives like an App Store update.
+
+### Once, on the Mac, in a browser
+
+1. **Register the app's ID.** On https://developer.apple.com/account/resources/identifiers, click **+**, choose **App IDs › App**, describe it as mCapture, and enter the Bundle ID `com.msuite.mcapture` (Explicit). Continue and Register.
+2. **Create the app.** On https://appstoreconnect.apple.com, go to **Apps › + › New App**. Platform **iOS**, name **mCapture**, language English, Bundle ID **com.msuite.mcapture**, SKU `mcapture`. Create.
+3. **Make a key for GitHub.** In App Store Connect, open **Users and Access › Integrations › App Store Connect API**, and generate a **Team key** with **Admin** access (signing in the cloud needs it). Note the **Issuer ID** (above the table) and the **Key ID**, and download the key (the `.p8` file; you can only download it once).
+4. **Give GitHub the key.** In https://github.com/meritconcepttz-hub/mcapture/settings/secrets/actions, add four secrets with **New repository secret**:
+
+   | Name | Value |
+   | --- | --- |
+   | `APPLE_API_KEY_ID` | the Key ID |
+   | `APPLE_API_ISSUER` | the Issuer ID |
+   | `APPLE_API_KEY_P8` | the whole text of the `.p8` file (open it in TextEdit and copy everything) |
+   | `APPLE_TEAM_ID` | your Team ID, from https://developer.apple.com/account › Membership details |
+
+5. **Build it.** Open https://github.com/meritconcepttz-hub/mcapture/actions/workflows/ipad.yml, click **Run workflow**. In 15 to 25 minutes the build reaches TestFlight; Apple then takes a few minutes more to process it.
+6. **Let yourself test it.** In App Store Connect, open mCapture › **TestFlight › Internal Testing**, add a group, and add yourself (and anyone else on the team).
+
+### On the iPad
+
+1. Install **TestFlight** from the App Store.
+2. Open the email invitation on the iPad (or open TestFlight: the app is listed there), and tap **Install**.
+3. Open mCapture and tap **Allow** when it asks to find devices on the local network.
+
+New versions appear in TestFlight by themselves. Each TestFlight build works for 90 days; releasing a new version resets that.
+
+## Connecting the camera
+
+1. Put the camera and the Mac or iPad on the same Wi-Fi.
+2. On the camera: **Network menu › Connect to computer**, Connection type **Camera control**, then **Network settings › Create profile › Search for Wi-Fi network**, and choose the same Wi-Fi.
+3. When the profile shows in green, the camera appears in mCapture's sidebar. Click it.
+4. A ZR, Z8, Z9 or Zf shows a code the first time: check it matches, click **Yes, pair**, and press OK on the camera.
+
+Away from Wi-Fi, choose **Direct connection to computer** in step 2, join the camera's own Wi-Fi network from the Mac or iPad, and use **Connect by address** with 192.168.1.1.
