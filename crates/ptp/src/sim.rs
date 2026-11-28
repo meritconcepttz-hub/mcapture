@@ -49,6 +49,12 @@ impl SimConfig {
             raw_bytes: 6 * 1024 * 1024,
         }
     }
+    /// The demo camera inside the app: for trying mCapture without a camera
+    /// (and for App Review). Smaller files, so it is quick on any Mac or iPad.
+    pub fn demo() -> Self {
+        Self { model: "Demo camera".into(), serial: "0000001".into(), capture_size: (3000, 2000), raw_bytes: 2 * 1024 * 1024, ..Self::z7ii() }
+    }
+
     pub fn zr() -> Self {
         Self { model: "ZR".into(), serial: "6054321".into(), pairing: true, ..Self::z7ii() }
     }

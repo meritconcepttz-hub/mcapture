@@ -214,5 +214,7 @@ function qrSvg(text: string) {
 
 /** Where a camera is, in words: its address, or the cable. */
 export function where(host: string) {
-  return host.startsWith("usb:") ? "USB cable" : host;
+  if (host.startsWith("usb:")) return "USB cable";
+  if (host === "127.0.0.1") return "Built into mCapture";
+  return host;
 }

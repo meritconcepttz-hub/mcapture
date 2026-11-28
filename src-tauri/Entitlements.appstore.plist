@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- The Mac App Store copy runs in the App Sandbox. What it may do: -->
+  <key>com.apple.security.app-sandbox</key>
+  <true/>
+  <!-- Reach the camera over Wi-Fi, and serve the interface (this Mac, client screens). -->
+  <key>com.apple.security.network.client</key>
+  <true/>
+  <key>com.apple.security.network.server</key>
+  <true/>
+  <!-- Cameras on a USB cable (ImageCaptureCore). -->
+  <key>com.apple.security.device.usb</key>
+  <true/>
+  <key>com.apple.security.device.camera</key>
+  <true/>
+  <!-- Save shots in Pictures/mCapture. -->
+  <key>com.apple.security.assets.pictures.read-write</key>
+  <true/>
+</dict>
+</plist>

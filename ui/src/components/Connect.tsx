@@ -91,6 +91,9 @@ export function Connect() {
           Connect by address
         </button>
       )}
+      <button className="link" onClick={() => send({ t: "demo" })}>
+        No camera with you? Try the demo camera
+      </button>
       <details className="how" open={!found.length}>
         <summary>Set up the camera (once)</summary>
         <ol>

@@ -430,6 +430,22 @@ async fn handle(ctx: &Ctx, v: Value) {
         "focus" => cmd(Cmd::Focus(
             v.get("steps").and_then(|x| x.as_i64()).unwrap_or(0) as i32,
         )),
+        "demo" => {
+            // A simulated Nikon inside the app, for trying it without a camera.
+            let mut demo = e.demo.lock().await;
+            if demo.is_none() {
+                match ptp::sim::spawn(ptp::sim::SimConfig::demo(), "127.0.0.1:0").await {
+                    Ok(addr) => *demo = Some(addr.port()),
+                    Err(err) => {
+                        e.toast("error", format!("The demo camera would not start: {err}"));
+                        return;
+                    }
+                }
+            }
+            if let Some(port) = *demo {
+                cmd(Cmd::Connect { host: "127.0.0.1".into(), port, quiet: false });
+            }
+        }
         "discover" => {
             let e = e.clone();
             tokio::spawn(async move {

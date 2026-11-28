@@ -23,6 +23,8 @@ export interface AppState {
   /** Cameras on a USB cable. */
   usb: Found[];
   appVersion: string;
+  /** Installed from the App Store, which updates it. */
+  store: boolean;
   /** A newer version installed and waiting for a restart. */
   update: string | null;
   searching: boolean;
@@ -47,6 +49,7 @@ const initial: AppState = {
   found: [],
   usb: [],
   appVersion: "",
+  store: false,
   update: null,
   searching: false,
   toasts: [],
@@ -144,6 +147,7 @@ function hello(m: any) {
     share: m.share ?? state.share,
     usb: m.usb ?? state.usb,
     appVersion: m.appVersion ?? state.appVersion,
+    store: m.store ?? state.store,
     update: m.update ?? state.update,
   });
   // Reconnect to the last camera by itself, once, when the app opens.

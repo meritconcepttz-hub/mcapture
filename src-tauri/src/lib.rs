@@ -50,6 +50,7 @@ pub fn run() {
             // The engine knows the app's version, and how to restart it once an update is in.
             let handle = app.handle().clone();
             engine.set_app(app.package_info().version.to_string(), Box::new(move || handle.restart()));
+            engine.app.lock().unwrap().store = from_app_store() || cfg!(mobile);
             #[cfg(desktop)]
             keep_updated(app.handle().clone(), engine.clone());
             app.manage(engine);
@@ -93,6 +94,10 @@ pub fn run() {
 fn keep_updated(app: tauri::AppHandle, engine: std::sync::Arc<engine::Engine>) {
     use std::time::Duration;
     use tauri_plugin_updater::UpdaterExt;
+    // The App Store copy (sandboxed) is updated by the App Store.
+    if from_app_store() {
+        return;
+    }
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(Duration::from_secs(20)).await;
         loop {
@@ -108,4 +113,9 @@ fn keep_updated(app: tauri::AppHandle, engine: std::sync::Arc<engine::Engine>) {
             tokio::time::sleep(Duration::from_secs(3 * 3600)).await;
         }
     });
+}
+
+/// Running from the Mac App Store: only App Store copies are sandboxed.
+fn from_app_store() -> bool {
+    std::env::var_os("APP_SANDBOX_CONTAINER_ID").is_some()
 }

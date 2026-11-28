@@ -43,6 +43,8 @@ pub struct AppInfo {
     /// A newer version, installed and waiting for a restart.
     pub ready: Option<String>,
     pub restart: Option<Box<dyn Fn() + Send + Sync>>,
+    /// Installed from the App Store (or TestFlight), which does the updating.
+    pub store: bool,
 }
 
 #[derive(Clone)]
@@ -86,6 +88,8 @@ pub struct Engine {
     pub share_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
     /// The app around the engine: its version, and how to restart it after an update.
     pub app: Mutex<AppInfo>,
+    /// The demo camera's port, once started.
+    pub demo: tokio::sync::Mutex<Option<u16>>,
     /// Cameras on a USB cable now.
     pub usb: Mutex<Vec<discovery::Found>>,
     /// Facts for "Copy support details": what the camera said, the last error.
@@ -170,6 +174,7 @@ impl Engine {
             "usb": *self.usb.lock().unwrap(),
             "appVersion": self.app.lock().unwrap().version,
             "update": self.app.lock().unwrap().ready,
+            "store": self.app.lock().unwrap().store,
             "platform": std::env::consts::OS,
         })
     }
@@ -195,6 +200,7 @@ pub async fn start(config: Config) -> anyhow::Result<(Arc<Engine>, SocketAddr)> 
         share_task: Mutex::new(None),
         diag: Mutex::new(Default::default()),
         usb: Mutex::new(vec![]),
+        demo: tokio::sync::Mutex::new(None),
         app: Mutex::new(AppInfo { version: env!("CARGO_PKG_VERSION").into(), ..Default::default() }),
     });
     tokio::spawn(camera::run(engine.clone(), rx));

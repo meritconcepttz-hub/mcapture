@@ -28,6 +28,7 @@ Everything above has been run end to end against a **simulated Nikon camera** (`
 
 ## Install it
 
+- **App Store:** being prepared; the listing, screenshots and reviewer notes are in [docs/app-store](docs/app-store/README.md).
 - **Mac:** download **mCapture.dmg** from https://github.com/meritconcepttz-hub/mcapture/releases/latest, open it and drag mCapture to Applications.
 - **iPad:** through TestFlight, after a one-time setup in a browser.
 
