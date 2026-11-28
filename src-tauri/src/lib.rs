@@ -26,6 +26,7 @@ fn folders(app: &tauri::App) -> tauri::Result<(PathBuf, PathBuf)> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let (root, data) = folders(app)?;
             let config = engine::Config {
@@ -45,14 +46,30 @@ pub fn run() {
             .map_err(|e| anyhow::anyhow!("mCapture could not start: {e}"))?;
             app.manage(engine);
 
-            let url = format!("http://{addr}/").parse().expect("engine address");
-            let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url));
+            let url: tauri::Url = format!("http://{addr}/").parse().expect("engine address");
+            let home = url.clone();
+            let opener = app.handle().clone();
+            let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
+                // The page knows it is inside the app (and leaves room for the window buttons).
+                .user_agent("Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 (KHTML, like Gecko) mCapture/0.1")
+                // Links to the other mSuite apps open in the browser, not in this window.
+                .on_navigation(move |to| {
+                    let ours = to.host_str() == home.host_str() && to.port() == home.port();
+                    if !ours {
+                        use tauri_plugin_opener::OpenerExt;
+                        let _ = opener.opener().open_url(to.as_str(), None::<&str>);
+                    }
+                    ours
+                });
             #[cfg(desktop)]
             let builder = builder
                 .title("mCapture")
                 .inner_size(1440.0, 900.0)
-                .min_inner_size(900.0, 600.0)
-                .background_color(tauri::window::Color(38, 38, 38, 255));
+                .min_inner_size(960.0, 620.0)
+                .background_color(tauri::window::Color(23, 23, 23, 255));
+            // As in mLibrary: no title bar, the window buttons sit in the sidebar's corner.
+            #[cfg(target_os = "macos")]
+            let builder = builder.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true);
             builder.build()?;
             Ok(())
         })

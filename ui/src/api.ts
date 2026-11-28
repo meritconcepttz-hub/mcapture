@@ -2,6 +2,11 @@
 import { useSyncExternalStore } from "react";
 import type { Found, Prop, Settings, Share, Shot, Status, Toast } from "./types";
 
+export interface Project {
+  name: string;
+  count: number;
+}
+
 export interface AppState {
   online: boolean;
   role: "operator" | "client";
@@ -10,11 +15,11 @@ export interface AppState {
   props: Prop[];
   shots: Shot[];
   settings: Settings;
-  projects: string[];
+  projects: Project[];
   folder: string;
   share: Share;
   transfers: Record<string, { done: number; total: number }>;
-  found: Found[] | null;
+  found: Found[];
   searching: boolean;
   toasts: Toast[];
   /** Bumped each time a new shot finishes arriving. */
@@ -34,7 +39,7 @@ const initial: AppState = {
   folder: "",
   share: { on: false, url: "", error: "" },
   transfers: {},
-  found: null,
+  found: [],
   searching: false,
   toasts: [],
   arrivals: 0,
@@ -46,6 +51,7 @@ const listeners = new Set<() => void>();
 const frameListeners = new Set<(jpeg: Blob) => void>();
 let socket: WebSocket | null = null;
 let toastId = 1;
+let helloSeen = false;
 
 function set(patch: Partial<AppState> | ((s: AppState) => Partial<AppState>)) {
   const p = typeof patch === "function" ? patch(state) : patch;
@@ -76,7 +82,7 @@ export function onFrame(f: (jpeg: Blob) => void) {
 
 const key = new URLSearchParams(location.search).get("k");
 
-/** A URL for a shot's preview, thumbnail or original. */
+/** A URL for a shot's preview, thumbnail, original or a 100% crop. */
 export function media(shot: Shot, kind: "preview.jpg" | "thumb.jpg" | "original" | "loupe", extra = "") {
   const q = new URLSearchParams();
   q.set("v", String(shot.ver));
@@ -84,14 +90,28 @@ export function media(shot: Shot, kind: "preview.jpg" | "thumb.jpg" | "original"
   return `/media/${shot.id}/${kind}?${q}${extra}`;
 }
 
+// Messages sent before the connection is open wait for it.
+let pending: string[] = [];
+
 export function send(msg: Record<string, unknown>) {
-  if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(msg));
+  const text = JSON.stringify(msg);
+  if (socket?.readyState === WebSocket.OPEN) socket.send(text);
+  else pending.push(text);
 }
 
 export function toast(level: Toast["level"], text: string) {
   const id = toastId++;
-  set((s) => ({ toasts: [...s.toasts.slice(-3), { id, level, text }] }));
-  setTimeout(() => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), level === "error" ? 9000 : 5000);
+  set((s) => ({ toasts: [...s.toasts.slice(-2), { id, level, text }] }));
+  setTimeout(() => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), level === "error" ? 8000 : 4000);
+}
+
+/** Open a shot (or, with app "folder", the project's folder) in another app on the Mac. */
+export async function openIn(app: string, id = "") {
+  const r = await fetch("/api/open", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id, app }) }).catch(() => null);
+  if (!r?.ok) {
+    const j = await r?.json().catch(() => ({}));
+    toast("warn", j?.error || "That app is not on this Mac.");
+  }
 }
 
 function upsert(shots: Shot[], shot: Shot) {
@@ -115,6 +135,11 @@ function hello(m: any) {
     folder: m.folder ?? "",
     share: m.share ?? state.share,
   });
+  // Reconnect to the last camera by itself, once, when the app opens.
+  if (!helloSeen && state.role === "operator" && state.status.phase === "idle" && state.settings.lastHost) {
+    send({ t: "connect", host: state.settings.lastHost, quiet: true });
+  }
+  helloSeen = true;
 }
 
 function onMessage(m: any) {
@@ -138,9 +163,11 @@ function onMessage(m: any) {
         const arrived = shot.status === "ready" && before?.status !== "ready";
         const transfers = { ...s.transfers };
         if (shot.status !== "incoming") delete transfers[shot.id];
+        const projects = !before ? s.projects.map((p) => (p.name === s.settings.project ? { ...p, count: p.count + 1 } : p)) : s.projects;
         return {
           shots: upsert(s.shots, shot),
           transfers,
+          projects,
           ...(arrived ? { arrivals: s.arrivals + 1, lastArrived: shot.id } : {}),
         };
       });
@@ -166,6 +193,11 @@ export function connect() {
   const ws = new WebSocket(`${proto}://${location.host}/ws${key ? `?k=${encodeURIComponent(key)}` : ""}`);
   ws.binaryType = "blob";
   socket = ws;
+  ws.onopen = () => {
+    const queued = pending;
+    pending = [];
+    queued.forEach((t) => ws.send(t));
+  };
   ws.onmessage = (ev) => {
     if (typeof ev.data === "string") {
       try {
@@ -181,12 +213,23 @@ export function connect() {
     }
   };
   ws.onclose = () => {
-    set({ online: false });
+    set({ online: false, searching: false });
     setTimeout(connect, 1000);
   };
 }
 
 export function discover() {
-  set({ searching: true, found: null });
+  if (state.searching) return;
+  set({ searching: true });
   send({ t: "discover" });
+}
+
+/** Tap to focus: move the focus point there and focus. */
+export function focusAt(x: number, y: number) {
+  send({ t: "afPoint", x, y });
+  if (state.props.find((p) => p.key === "focus")?.value !== 1) send({ t: "autofocus" });
+}
+
+export function rate(id: string, pick: number) {
+  send({ t: "rate", id, pick });
 }

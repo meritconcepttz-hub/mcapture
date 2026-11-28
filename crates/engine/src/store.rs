@@ -49,7 +49,9 @@ impl Default for Settings {
 impl Settings {
     pub fn guid_bytes(&self) -> [u8; 16] {
         let mut g = [0u8; 16];
-        let hex: Vec<u8> = (0..self.guid.len() / 2).filter_map(|i| u8::from_str_radix(&self.guid[i * 2..i * 2 + 2], 16).ok()).collect();
+        let hex: Vec<u8> = (0..self.guid.len() / 2)
+            .filter_map(|i| u8::from_str_radix(&self.guid[i * 2..i * 2 + 2], 16).ok())
+            .collect();
         g[..hex.len().min(16)].copy_from_slice(&hex[..hex.len().min(16)]);
         g
     }
@@ -57,6 +59,12 @@ impl Settings {
 
 pub fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+#[derive(Serialize, Clone, Debug)]
+pub struct ProjectInfo {
+    pub name: String,
+    pub count: usize,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -106,9 +114,22 @@ pub struct Store {
 }
 
 fn safe(name: &str) -> String {
-    let s: String = name.chars().map(|c| if c.is_alphanumeric() || " -_.()&".contains(c) { c } else { '-' }).collect();
+    let s: String = name
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || " -_.()&".contains(c) {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect();
     let s = s.trim().trim_matches('.').to_string();
-    if s.is_empty() { "Untitled shoot".into() } else { s }
+    if s.is_empty() {
+        "Untitled shoot".into()
+    } else {
+        s
+    }
 }
 
 impl Store {
@@ -122,7 +143,13 @@ impl Store {
         if settings.guid.len() != 32 {
             settings.guid = hex(uuid::Uuid::new_v4().as_bytes());
         }
-        let mut s = Self { dir: PathBuf::new(), root, data, settings, shots: vec![] };
+        let mut s = Self {
+            dir: PathBuf::new(),
+            root,
+            data,
+            settings,
+            shots: vec![],
+        };
         s.save_settings();
         let project = s.settings.project.clone();
         s.set_project(&project)?;
@@ -154,17 +181,36 @@ impl Store {
         Ok(())
     }
 
-    pub fn projects(&self) -> Vec<String> {
-        let mut v: Vec<String> = std::fs::read_dir(&self.root)
+    /// Every project, newest first, with how many shots it holds.
+    pub fn projects(&self) -> Vec<ProjectInfo> {
+        let mut v: Vec<(std::time::SystemTime, ProjectInfo)> = std::fs::read_dir(&self.root)
             .map(|rd| {
                 rd.filter_map(|e| e.ok())
                     .filter(|e| e.path().join(".mcapture").is_dir())
-                    .map(|e| e.file_name().to_string_lossy().to_string())
+                    .map(|e| {
+                        let index = e.path().join(".mcapture/shots.json");
+                        let when = std::fs::metadata(&index)
+                            .and_then(|m| m.modified())
+                            .or_else(|_| e.metadata().and_then(|m| m.modified()))
+                            .unwrap_or(std::time::UNIX_EPOCH);
+                        let count = std::fs::read(&index)
+                            .ok()
+                            .and_then(|b| serde_json::from_slice::<Vec<serde_json::Value>>(&b).ok())
+                            .map(|v| v.len())
+                            .unwrap_or(0);
+                        (
+                            when,
+                            ProjectInfo {
+                                name: e.file_name().to_string_lossy().to_string(),
+                                count,
+                            },
+                        )
+                    })
                     .collect()
             })
             .unwrap_or_default();
-        v.sort();
-        v
+        v.sort_by(|a, b| b.0.cmp(&a.0));
+        v.into_iter().map(|(_, p)| p).collect()
     }
 
     pub fn save_index(&self) {
@@ -177,7 +223,9 @@ impl Store {
     }
 
     pub fn preview_path(&self, id: &str) -> PathBuf {
-        self.dir.join(".mcapture/previews").join(format!("{id}.jpg"))
+        self.dir
+            .join(".mcapture/previews")
+            .join(format!("{id}.jpg"))
     }
     pub fn thumb_path(&self, id: &str) -> PathBuf {
         self.dir.join(".mcapture/thumbs").join(format!("{id}.jpg"))
@@ -196,8 +244,18 @@ impl Store {
     /// A shot for a file that is starting to arrive. A JPEG that follows its
     /// NEF (same camera name) joins the same shot.
     pub fn begin(&mut self, camera_file: &str) -> Shot {
-        let stem = camera_file.rsplit_once('.').map(|(s, _)| s).unwrap_or(camera_file).to_string();
-        if let Some(s) = self.shots.iter().rev().take(4).find(|s| s.camera_name == stem && !stem.is_empty()) {
+        let stem = camera_file
+            .rsplit_once('.')
+            .map(|(s, _)| s)
+            .unwrap_or(camera_file)
+            .to_string();
+        if let Some(s) = self
+            .shots
+            .iter()
+            .rev()
+            .take(4)
+            .find(|s| s.camera_name == stem && !stem.is_empty())
+        {
             return s.clone();
         }
         let seq = self.shots.iter().map(|s| s.seq).max().unwrap_or(0) + 1;
@@ -243,8 +301,18 @@ pub struct Saved {
 }
 
 /// Write the original, and work out its preview, EXIF and analysis.
-pub fn save_file(dir: &Path, lightroom: &str, shot_name: &str, camera_file: &str, data: &[u8], af: (f32, f32)) -> std::io::Result<Saved> {
-    let ext = camera_file.rsplit_once('.').map(|(_, e)| e.to_ascii_uppercase()).unwrap_or_else(|| "BIN".into());
+pub fn save_file(
+    dir: &Path,
+    lightroom: &str,
+    shot_name: &str,
+    camera_file: &str,
+    data: &[u8],
+    af: (f32, f32),
+) -> std::io::Result<Saved> {
+    let ext = camera_file
+        .rsplit_once('.')
+        .map(|(_, e)| e.to_ascii_uppercase())
+        .unwrap_or_else(|| "BIN".into());
     let file = format!("{shot_name}.{ext}");
     let path = dir.join(&file);
     let tmp = dir.join(format!(".{file}.part"));
@@ -264,7 +332,17 @@ pub fn save_file(dir: &Path, lightroom: &str, shot_name: &str, camera_file: &str
         _ => "other",
     };
     let exif = media::read_exif(data);
-    let mut out = Saved { file: ShotFile { name: file, kind: kind.into(), size: data.len() as u64 }, preview: None, thumb: None, exif, analysis: None };
+    let mut out = Saved {
+        file: ShotFile {
+            name: file,
+            kind: kind.into(),
+            size: data.len() as u64,
+        },
+        preview: None,
+        thumb: None,
+        exif,
+        analysis: None,
+    };
     if let Some(jpeg) = media::preview_jpeg(data) {
         if let Ok(img) = image::load_from_memory_with_format(jpeg, image::ImageFormat::Jpeg) {
             let rgb = img.to_rgb8();
@@ -277,13 +355,23 @@ pub fn save_file(dir: &Path, lightroom: &str, shot_name: &str, camera_file: &str
             // Previews are capped at 3000 px: plenty to judge focus at 100%
             // on a Retina screen, and quick to load on an iPad.
             let preview = if w > 3000 {
-                let small = image::imageops::resize(&rgb, 3000, (h as u64 * 3000 / w as u64) as u32, image::imageops::FilterType::Triangle);
+                let small = image::imageops::resize(
+                    &rgb,
+                    3000,
+                    (h as u64 * 3000 / w as u64) as u32,
+                    image::imageops::FilterType::Triangle,
+                );
                 let (pw, ph) = (small.width(), small.height());
                 (encode(&small, 88), pw, ph)
             } else {
                 (jpeg.to_vec(), w, h)
             };
-            let t = image::imageops::resize(&rgb, 360, (h as u64 * 360 / w.max(1) as u64) as u32, image::imageops::FilterType::Triangle);
+            let t = image::imageops::resize(
+                &rgb,
+                360,
+                (h as u64 * 360 / w.max(1) as u64) as u32,
+                image::imageops::FilterType::Triangle,
+            );
             out.thumb = Some(encode(&t, 78));
             out.preview = Some(preview);
         }
@@ -300,11 +388,30 @@ fn encode(img: &image::RgbImage, q: u8) -> Vec<u8> {
 /// An XMP sidecar with the rating, pick and colour label, which Lightroom
 /// reads when it imports the raw file.
 pub fn write_xmp(dir: &Path, shot: &Shot) {
-    let Some(raw) = shot.files.iter().find(|f| f.kind == "raw") else { return };
-    let stem = raw.name.rsplit_once('.').map(|(s, _)| s).unwrap_or(&raw.name);
-    let rating: i32 = if shot.pick < 0 { -1 } else { shot.rating as i32 };
-    let label = if shot.label.is_empty() { String::new() } else { format!(" xmp:Label=\"{}\"", shot.label) };
-    let note = shot.note.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;");
+    let Some(raw) = shot.files.iter().find(|f| f.kind == "raw") else {
+        return;
+    };
+    let stem = raw
+        .name
+        .rsplit_once('.')
+        .map(|(s, _)| s)
+        .unwrap_or(&raw.name);
+    // Favourite reads as five stars in Lightroom, Reject as its own rejected (-1).
+    let rating: i32 = match shot.pick {
+        1 => 5,
+        -1 => -1,
+        _ => shot.rating as i32,
+    };
+    let label = if shot.label.is_empty() {
+        String::new()
+    } else {
+        format!(" xmp:Label=\"{}\"", shot.label)
+    };
+    let note = shot
+        .note
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('"', "&quot;");
     let xml = format!(
         r#"<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>
 <x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="mCapture">

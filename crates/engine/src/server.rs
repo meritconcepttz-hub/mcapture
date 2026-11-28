@@ -11,16 +11,16 @@ use std::sync::Arc;
 use axum::body::Body;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path, Query, State};
-use axum::http::{header, HeaderValue, StatusCode};
+use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use futures::{SinkExt, StreamExt};
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tokio::sync::broadcast::error::RecvError;
 
-use crate::{discovery, store, Cmd, Engine, Out};
+use crate::{Cmd, Engine, Out, discovery, store};
 
 #[derive(Clone)]
 struct Ctx {
@@ -37,7 +37,11 @@ struct Assets;
 pub async fn serve_operator(engine: Arc<Engine>, bind: SocketAddr) -> anyhow::Result<SocketAddr> {
     let listener = tokio::net::TcpListener::bind(bind).await?;
     let addr = listener.local_addr()?;
-    let app = router(Ctx { engine, role: "operator", key: None });
+    let app = router(Ctx {
+        engine,
+        role: "operator",
+        key: None,
+    });
     tokio::spawn(async move {
         let _ = axum::serve(listener, app).await;
     });
@@ -60,6 +64,8 @@ struct KeyQ {
     x: Option<f32>,
     y: Option<f32>,
     s: Option<u32>,
+    w: Option<u32>,
+    h: Option<u32>,
 }
 
 fn allowed(ctx: &Ctx, q: &KeyQ) -> bool {
@@ -81,24 +87,44 @@ async fn asset(State(ctx): State<Ctx>, uri: axum::http::Uri) -> Response {
     let path = if path.is_empty() { "index.html" } else { path };
     if let Some(dir) = &ctx.engine.config.ui_dir {
         let p = dir.join(path);
-        let p = if p.is_file() { p } else { dir.join("index.html") };
+        let p = if p.is_file() {
+            p
+        } else {
+            dir.join("index.html")
+        };
         return match tokio::fs::read(&p).await {
             Ok(b) => typed(b, &p.to_string_lossy(), false),
-            Err(_) => (StatusCode::NOT_FOUND, "The interface has not been built (cd ui && npm run build).").into_response(),
+            Err(_) => (
+                StatusCode::NOT_FOUND,
+                "The interface has not been built (cd ui && npm run build).",
+            )
+                .into_response(),
         };
     }
     match Assets::get(path).or_else(|| Assets::get("index.html")) {
         Some(f) => typed(f.data.into_owned(), path, path.starts_with("assets/")),
-        None => (StatusCode::NOT_FOUND, "The interface has not been built (cd ui && npm run build).").into_response(),
+        None => (
+            StatusCode::NOT_FOUND,
+            "The interface has not been built (cd ui && npm run build).",
+        )
+            .into_response(),
     }
 }
 
 fn typed(body: Vec<u8>, name: &str, immutable: bool) -> Response {
     let mime = mime_guess::from_path(name).first_or_octet_stream();
     let mut r = Response::new(Body::from(body));
-    r.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_str(mime.as_ref()).unwrap());
-    let cache = if immutable { "public, max-age=31536000, immutable" } else { "no-cache" };
-    r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static(cache));
+    r.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_str(mime.as_ref()).unwrap(),
+    );
+    let cache = if immutable {
+        "public, max-age=31536000, immutable"
+    } else {
+        "no-cache"
+    };
+    r.headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static(cache));
     r
 }
 
@@ -108,7 +134,11 @@ enum Target {
     Missing,
 }
 
-async fn media(State(ctx): State<Ctx>, Path((id, kind)): Path<(String, String)>, Query(q): Query<KeyQ>) -> Response {
+async fn media(
+    State(ctx): State<Ctx>,
+    Path((id, kind)): Path<(String, String)>,
+    Query(q): Query<KeyQ>,
+) -> Response {
     if !allowed(&ctx, &q) {
         return StatusCode::FORBIDDEN.into_response();
     }
@@ -124,7 +154,11 @@ async fn media(State(ctx): State<Ctx>, Path((id, kind)): Path<(String, String)>,
                     None => Target::Missing,
                 },
                 // The largest picture the shot has: a JPEG file, or the full-size preview inside the raw.
-                "loupe" => match shot.files.iter().max_by_key(|f| if f.kind == "jpeg" { f.size * 4 } else { f.size }) {
+                "loupe" => match shot
+                    .files
+                    .iter()
+                    .max_by_key(|f| if f.kind == "jpeg" { f.size * 4 } else { f.size })
+                {
                     Some(f) => Target::Loupe(format!("{id}/{}", f.name), st.file_path(&f.name)),
                     None => Target::Missing,
                 },
@@ -135,8 +169,14 @@ async fn media(State(ctx): State<Ctx>, Path((id, kind)): Path<(String, String)>,
     let (path, name) = match target {
         Target::Missing => return StatusCode::NOT_FOUND.into_response(),
         Target::Loupe(key, file) => {
-            let (x, y, size) = (q.x.unwrap_or(0.5), q.y.unwrap_or(0.5), q.s.unwrap_or(900).clamp(200, 2000));
-            return match tokio::task::spawn_blocking(move || loupe(&key, &file, x, y, size)).await {
+            let s = q.s.unwrap_or(900);
+            let (x, y, w, h) = (
+                q.x.unwrap_or(0.5),
+                q.y.unwrap_or(0.5),
+                q.w.unwrap_or(s).clamp(200, 3200),
+                q.h.unwrap_or(s).clamp(200, 3200),
+            );
+            return match tokio::task::spawn_blocking(move || loupe(&key, &file, x, y, w, h)).await {
                 Ok(Some(jpeg)) => typed(jpeg, "loupe.jpg", true),
                 _ => StatusCode::NOT_FOUND.into_response(),
             };
@@ -146,7 +186,10 @@ async fn media(State(ctx): State<Ctx>, Path((id, kind)): Path<(String, String)>,
     match tokio::fs::read(&path).await {
         Ok(b) => {
             let mut r = typed(b, &name, true);
-            r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=31536000"));
+            r.headers_mut().insert(
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("private, max-age=31536000"),
+            );
             if kind == "original" {
                 if let Ok(v) = HeaderValue::from_str(&format!("attachment; filename=\"{name}\"")) {
                     r.headers_mut().insert(header::CONTENT_DISPOSITION, v);
@@ -160,16 +203,26 @@ async fn media(State(ctx): State<Ctx>, Path((id, kind)): Path<(String, String)>,
 
 /// Full-resolution pictures recently looked at closely, so moving the
 /// focus check around one shot does not decode it again each time.
-static LOUPE_CACHE: std::sync::Mutex<Vec<(String, Arc<image::RgbImage>)>> = std::sync::Mutex::new(Vec::new());
+static LOUPE_CACHE: std::sync::Mutex<Vec<(String, Arc<image::RgbImage>)>> =
+    std::sync::Mutex::new(Vec::new());
 
-fn loupe(key: &str, file: &std::path::Path, x: f32, y: f32, size: u32) -> Option<Vec<u8>> {
-    let cached = LOUPE_CACHE.lock().unwrap().iter().find(|(k, _)| k == key).map(|(_, i)| i.clone());
+fn loupe(key: &str, file: &std::path::Path, x: f32, y: f32, cw: u32, ch: u32) -> Option<Vec<u8>> {
+    let cached = LOUPE_CACHE
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|(k, _)| k == key)
+        .map(|(_, i)| i.clone());
     let img = match cached {
         Some(i) => i,
         None => {
             let data = std::fs::read(file).ok()?;
             let jpeg = crate::media::preview_jpeg(&data)?;
-            let img = Arc::new(image::load_from_memory_with_format(jpeg, image::ImageFormat::Jpeg).ok()?.to_rgb8());
+            let img = Arc::new(
+                image::load_from_memory_with_format(jpeg, image::ImageFormat::Jpeg)
+                    .ok()?
+                    .to_rgb8(),
+            );
             let mut c = LOUPE_CACHE.lock().unwrap();
             c.insert(0, (key.to_string(), img.clone()));
             c.truncate(2);
@@ -177,17 +230,24 @@ fn loupe(key: &str, file: &std::path::Path, x: f32, y: f32, size: u32) -> Option
         }
     };
     let (w, h) = (img.width(), img.height());
-    let size = size.min(w).min(h);
-    let cx = ((x.clamp(0.0, 1.0) * w as f32) as u32).saturating_sub(size / 2).min(w - size);
-    let cy = ((y.clamp(0.0, 1.0) * h as f32) as u32).saturating_sub(size / 2).min(h - size);
-    let crop = image::imageops::crop_imm(img.as_ref(), cx, cy, size, size).to_image();
+    let (cw, ch) = (cw.min(w), ch.min(h));
+    let cx = ((x.clamp(0.0, 1.0) * w as f32) as u32)
+        .saturating_sub(cw / 2)
+        .min(w - cw);
+    let cy = ((y.clamp(0.0, 1.0) * h as f32) as u32)
+        .saturating_sub(ch / 2)
+        .min(h - ch);
+    let crop = image::imageops::crop_imm(img.as_ref(), cx, cy, cw, ch).to_image();
     let mut out = Vec::new();
-    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 92).encode_image(&crop).ok()?;
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 92)
+        .encode_image(&crop)
+        .ok()?;
     Some(out)
 }
 
 #[derive(Deserialize)]
 struct OpenReq {
+    #[serde(default)]
     id: String,
     app: String,
 }
@@ -199,14 +259,26 @@ async fn open_in(State(ctx): State<Ctx>, Json(req): Json<OpenReq>) -> Response {
     }
     let path = {
         let st = ctx.engine.store.lock().unwrap();
-        let Some(shot) = st.get(&req.id) else { return StatusCode::NOT_FOUND.into_response() };
-        // Photoshop and Affinity open the raw through their own converters.
-        let Some(f) = shot.files.first() else { return StatusCode::NOT_FOUND.into_response() };
-        st.file_path(&f.name)
+        if req.app == "folder" {
+            st.dir.clone()
+        } else {
+            let Some(shot) = st.get(&req.id) else {
+                return StatusCode::NOT_FOUND.into_response();
+            };
+            // Photoshop and Affinity open the raw through their own converters.
+            let Some(f) = shot.files.first() else {
+                return StatusCode::NOT_FOUND.into_response();
+            };
+            st.file_path(&f.name)
+        }
     };
     match open_with(&req.app, &path) {
         Ok(()) => Json(json!({"ok": true})).into_response(),
-        Err(e) => (StatusCode::BAD_REQUEST, Json(json!({"ok": false, "error": e}))).into_response(),
+        Err(e) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"ok": false, "error": e})),
+        )
+            .into_response(),
     }
 }
 
@@ -217,20 +289,34 @@ fn open_with(app: &str, path: &std::path::Path) -> Result<(), String> {
     // Bundle identifiers first (they survive yearly renames), then names.
     let tries: Vec<Vec<String>> = match app {
         "finder" => vec![vec!["-R".into(), p.clone()]],
+        "folder" => vec![vec![p.clone()]],
         "photoshop" => vec![vec!["-b".into(), "com.adobe.Photoshop".into(), p.clone()]],
         "lightroom" => vec![
-            vec!["-b".into(), "com.adobe.LightroomClassicCC7".into(), p.clone()],
+            vec![
+                "-b".into(),
+                "com.adobe.LightroomClassicCC7".into(),
+                p.clone(),
+            ],
             vec!["-b".into(), "com.adobe.mas.lightroomCC".into(), p.clone()],
         ],
         "affinity" => vec![
             vec!["-a".into(), "Affinity".into(), p.clone()],
-            vec!["-b".into(), "com.seriflabs.affinityphoto2".into(), p.clone()],
+            vec![
+                "-b".into(),
+                "com.seriflabs.affinityphoto2".into(),
+                p.clone(),
+            ],
             vec!["-b".into(), "com.seriflabs.affinityphoto".into(), p.clone()],
         ],
         _ => vec![vec![p.clone()]],
     };
     for args in tries {
-        if Command::new("open").args(&args).status().map(|s| s.success()).unwrap_or(false) {
+        if Command::new("open")
+            .args(&args)
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false)
+        {
             return Ok(());
         }
     }
@@ -246,13 +332,20 @@ async fn ws(State(ctx): State<Ctx>, Query(q): Query<KeyQ>, up: WebSocketUpgrade)
     if !allowed(&ctx, &q) {
         return StatusCode::FORBIDDEN.into_response();
     }
-    up.max_message_size(1 << 20).on_upgrade(move |s| socket(ctx, s))
+    up.max_message_size(1 << 20)
+        .on_upgrade(move |s| socket(ctx, s))
 }
 
 async fn socket(ctx: Ctx, sock: WebSocket) {
     let (mut tx, mut rx) = sock.split();
     let mut hub = ctx.engine.hub.subscribe();
-    if tx.send(Message::Text(ctx.engine.snapshot(ctx.role).to_string().into())).await.is_err() {
+    if tx
+        .send(Message::Text(
+            ctx.engine.snapshot(ctx.role).to_string().into(),
+        ))
+        .await
+        .is_err()
+    {
         return;
     }
     let writer = tokio::spawn(async move {
@@ -300,19 +393,27 @@ async fn handle(ctx: &Ctx, v: Value) {
         "connect" => {
             let host = s(&v, "host");
             let port = v.get("port").and_then(|p| p.as_u64()).unwrap_or(ptp::ptpip::PORT as u64) as u16;
+            let quiet = v.get("quiet").and_then(|q| q.as_bool()).unwrap_or(false);
             if !host.is_empty() {
-                cmd(Cmd::Connect { host, port });
+                cmd(Cmd::Connect { host, port, quiet });
             }
         }
         "cancel" => cmd(Cmd::Cancel),
         "pairConfirm" => cmd(Cmd::PairConfirm),
         "disconnect" => cmd(Cmd::Disconnect),
-        "liveView" => cmd(Cmd::LiveView(v.get("on").and_then(|b| b.as_bool()).unwrap_or(true))),
-        "set" => cmd(Cmd::Set { key: s(&v, "key"), value: v.get("value").cloned().unwrap_or(Value::Null) }),
+        "liveView" => cmd(Cmd::LiveView(
+            v.get("on").and_then(|b| b.as_bool()).unwrap_or(true),
+        )),
+        "set" => cmd(Cmd::Set {
+            key: s(&v, "key"),
+            value: v.get("value").cloned().unwrap_or(Value::Null),
+        }),
         "capture" => cmd(Cmd::Capture),
         "autofocus" => cmd(Cmd::Autofocus),
         "afPoint" => cmd(Cmd::AfPoint(f(&v, "x"), f(&v, "y"))),
-        "focus" => cmd(Cmd::Focus(v.get("steps").and_then(|x| x.as_i64()).unwrap_or(0) as i32)),
+        "focus" => cmd(Cmd::Focus(
+            v.get("steps").and_then(|x| x.as_i64()).unwrap_or(0) as i32,
+        )),
         "discover" => {
             let e = e.clone();
             tokio::spawn(async move {
@@ -332,7 +433,10 @@ async fn handle(ctx: &Ctx, v: Value) {
             {
                 let mut st = e.store.lock().unwrap();
                 let mut cur = serde_json::to_value(&st.settings).unwrap_or_default();
-                if let (Some(c), Some(n)) = (cur.as_object_mut(), v.get("settings").and_then(|x| x.as_object())) {
+                if let (Some(c), Some(n)) = (
+                    cur.as_object_mut(),
+                    v.get("settings").and_then(|x| x.as_object()),
+                ) {
                     for (k, val) in n {
                         if k != "guid" && k != "paired" && k != "project" {
                             c.insert(k.clone(), val.clone());
@@ -396,15 +500,28 @@ async fn share(e: &Arc<Engine>, on: bool) {
         return;
     }
     let key: String = uuid::Uuid::new_v4().simple().to_string()[..8].to_string();
-    let port = match e.config.bind.port() { 0 => 8738, p => p.saturating_add(1) };
+    let port = match e.config.bind.port() {
+        0 => 8738,
+        p => p.saturating_add(1),
+    };
     let ip = if_addrs::get_if_addrs()
         .ok()
-        .and_then(|v| v.into_iter().map(|i| i.ip()).find(|ip| ip.is_ipv4() && !ip.is_loopback() && !matches!(ip, std::net::IpAddr::V4(v4) if v4.is_link_local())))
+        .and_then(|v| {
+            v.into_iter().map(|i| i.ip()).find(|ip| {
+                ip.is_ipv4()
+                    && !ip.is_loopback()
+                    && !matches!(ip, std::net::IpAddr::V4(v4) if v4.is_link_local())
+            })
+        })
         .map(|ip| ip.to_string());
     let result = async {
         let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await?;
         let port = listener.local_addr()?.port();
-        let app = router(Ctx { engine: e.clone(), role: "client", key: Some(key.clone()) });
+        let app = router(Ctx {
+            engine: e.clone(),
+            role: "client",
+            key: Some(key.clone()),
+        });
         let task = tokio::spawn(async move {
             let _ = axum::serve(listener, app).await;
         });
@@ -414,13 +531,25 @@ async fn share(e: &Arc<Engine>, on: bool) {
     let info = match (result, ip) {
         (Ok((task, port)), Some(ip)) => {
             *e.share_task.lock().unwrap() = Some(task);
-            crate::Share { on: true, url: format!("http://{ip}:{port}/?k={key}"), error: String::new() }
+            crate::Share {
+                on: true,
+                url: format!("http://{ip}:{port}/?k={key}"),
+                error: String::new(),
+            }
         }
         (Ok((task, _)), None) => {
             task.abort();
-            crate::Share { on: false, url: String::new(), error: "This device is not on a network.".into() }
+            crate::Share {
+                on: false,
+                url: String::new(),
+                error: "This device is not on a network.".into(),
+            }
         }
-        (Err(err), _) => crate::Share { on: false, url: String::new(), error: err.to_string() },
+        (Err(err), _) => crate::Share {
+            on: false,
+            url: String::new(),
+            error: err.to_string(),
+        },
     };
     *e.share.lock().unwrap() = info.clone();
     e.send(json!({"t": "share", "share": info}));

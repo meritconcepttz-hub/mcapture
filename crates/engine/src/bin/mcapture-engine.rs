@@ -7,9 +7,13 @@ use std::path::PathBuf;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    tracing_subscriber::fmt().with_env_filter(std::env::var("RUST_LOG").unwrap_or_else(|_| "info".into())).init();
+    tracing_subscriber::fmt()
+        .with_env_filter(std::env::var("RUST_LOG").unwrap_or_else(|_| "info".into()))
+        .init();
     let mut port = 8737u16;
-    let mut root = dirs::picture_dir().unwrap_or_else(|| PathBuf::from(".")).join("mCapture");
+    let mut root = dirs::picture_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("mCapture");
     let mut ui = None;
     let mut sim = None;
     let mut lan = false;
@@ -25,13 +29,28 @@ async fn main() -> anyhow::Result<()> {
         }
     }
     if let Some(kind) = sim {
-        let cfg = if kind == "zr" { ptp::sim::SimConfig::zr() } else { ptp::sim::SimConfig::z7ii() };
+        let cfg = if kind == "zr" {
+            ptp::sim::SimConfig::zr()
+        } else {
+            ptp::sim::SimConfig::z7ii()
+        };
         let at = ptp::sim::spawn(cfg, "127.0.0.1:15740").await?;
         println!("Simulated Nikon on {at}");
     }
     let data = root.join(".mcapture-settings");
-    let bind = if lan { ([0, 0, 0, 0], port) } else { ([127, 0, 0, 1], port) };
-    let (_engine, addr) = engine::start(engine::Config { root, data, bind: bind.into(), ui_dir: ui, host_name: "mCapture".into() }).await?;
+    let bind = if lan {
+        ([0, 0, 0, 0], port)
+    } else {
+        ([127, 0, 0, 1], port)
+    };
+    let (_engine, addr) = engine::start(engine::Config {
+        root,
+        data,
+        bind: bind.into(),
+        ui_dir: ui,
+        host_name: "mCapture".into(),
+    })
+    .await?;
     println!("mCapture is running: open http://{addr}/");
     tokio::signal::ctrl_c().await?;
     Ok(())

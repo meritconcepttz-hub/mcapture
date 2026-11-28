@@ -1,44 +1,45 @@
-import { useEffect, useMemo, useRef } from "react";
-import { media, useApp } from "../api";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { media, openIn, rate, useApp } from "../api";
 import type { Shot } from "../types";
-import { setView, useView, type Filter } from "../view";
+import { setView, showShot, useView } from "../view";
+import { IconHeart, IconReject } from "./Icons";
+import { ContextMenu, Item, Separator } from "./Menu";
 
-export function visible(shots: Shot[], f: Filter) {
-  return shots.filter((s) => (f === "picks" ? s.pick === 1 : f === "rated" ? s.rating >= 3 : f === "unrejected" ? s.pick !== -1 : true));
+export function visible(shots: Shot[], favorites: boolean) {
+  return favorites ? shots.filter((s) => s.pick === 1) : shots;
 }
-
-const FILTERS: { value: Filter; text: string }[] = [
-  { value: "all", text: "All" },
-  { value: "unrejected", text: "Not rejected" },
-  { value: "picks", text: "Picks" },
-  { value: "rated", text: "3 stars and up" },
-];
 
 export function Filmstrip() {
   const shots = useApp((s) => s.shots);
+  const role = useApp((s) => s.role);
+  const platform = useApp((s) => s.platform);
   const transfers = useApp((s) => s.transfers);
-  const { shotId, mode, filter } = useView((v) => v);
-  const list = useMemo(() => visible(shots, filter), [shots, filter]);
-  const current = shotId ?? shots[shots.length - 1]?.id;
+  const { shotId, mode, favorites, ghostId } = useView((v) => v);
+  const list = useMemo(() => visible(shots, favorites), [shots, favorites]);
+  const current = mode === "review" || role === "client" ? (shotId ?? shots[shots.length - 1]?.id) : null;
   const strip = useRef<HTMLOListElement>(null);
+  const [menu, setMenu] = useState<{ at: [number, number]; shot: Shot } | null>(null);
   useEffect(() => {
-    strip.current?.querySelector(".is-current")?.scrollIntoView({ inline: "nearest", block: "nearest" });
+    strip.current?.querySelector(".current")?.scrollIntoView({ inline: "nearest", block: "nearest" });
+    if (!current) strip.current?.scrollTo({ left: strip.current.scrollWidth });
   }, [current, list.length]);
-  const picks = shots.filter((s) => s.pick === 1).length;
+  const favs = shots.filter((s) => s.pick === 1).length;
+
   return (
-    <nav className="filmstrip" aria-label="Shots">
-      <div className="filmstrip-bar">
-        <span className="filmstrip-count">
+    <nav className="strip" aria-label="Shots">
+      <div className="strip-head">
+        <span>
           {shots.length} {shots.length === 1 ? "shot" : "shots"}
-          {picks > 0 && `, ${picks} picked`}
+          {favs > 0 && `, ${favs} favourite${favs === 1 ? "" : "s"}`}
         </span>
-        <select aria-label="Show" value={filter} onChange={(e) => setView({ filter: e.target.value as Filter })}>
-          {FILTERS.map((f) => (
-            <option key={f.value} value={f.value}>
-              {f.text}
-            </option>
-          ))}
-        </select>
+        <div className="seg" role="group" aria-label="Show">
+          <button aria-pressed={!favorites} onClick={() => setView({ favorites: false })}>
+            All
+          </button>
+          <button aria-pressed={favorites} onClick={() => setView({ favorites: true })}>
+            Favourites
+          </button>
+        </div>
       </div>
       <ol ref={strip}>
         {list.map((s) => {
@@ -47,31 +48,65 @@ export function Filmstrip() {
           return (
             <li key={s.id}>
               <button
-                className={`thumb ${s.id === current && mode === "review" ? "is-current" : ""} ${s.pick === -1 ? "is-rejected" : ""}`}
-                onClick={() => setView({ mode: "review", shotId: s.id, held: true, loupe: null })}
-                aria-label={`${s.name}${s.rating ? `, ${s.rating} stars` : ""}${s.pick === 1 ? ", picked" : s.pick === -1 ? ", rejected" : ""}`}
+                className={`thumb ${s.id === current ? "current" : ""} ${s.pick === -1 ? "rejected" : ""}`}
+                onClick={() => showShot(s.id)}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  setMenu({ at: [e.clientX, e.clientY], shot: s });
+                }}
+                aria-label={`${s.name}${s.pick === 1 ? ", favourite" : s.pick === -1 ? ", rejected" : ""}`}
+                title={s.name}
               >
-                {s.hasPreview ? <img src={media(s, "thumb.jpg")} alt="" loading="lazy" /> : <span className="thumb-wait" />}
-                <span className="thumb-seq">{s.seq}</span>
-                {v && <span className={`thumb-dot thumb-${v}`} title={s.analysis?.note} />}
-                {s.label && <span className={`thumb-label label-${s.label.toLowerCase()}`} />}
-                {(s.rating > 0 || s.pick === 1) && (
-                  <span className="thumb-meta">
-                    {s.pick === 1 && "Pick "}
-                    {s.rating > 0 && "★".repeat(s.rating)}
+                {s.hasPreview ? <img src={media(s, "thumb.jpg")} alt="" loading="lazy" draggable={false} /> : <span className="wait" />}
+                {v && v !== "sharp" && <span className={`flag ${v}`} title={s.analysis?.note} />}
+                {s.pick === 1 && (
+                  <span className="mark fav">
+                    <IconHeart filled />
+                  </span>
+                )}
+                {s.pick === -1 && (
+                  <span className="mark rej">
+                    <IconReject />
                   </span>
                 )}
                 {t && s.status === "incoming" && (
-                  <span className="thumb-progress">
-                    <span style={{ width: `${(t.done / Math.max(1, t.total)) * 100}%` }} />
+                  <span className="bar2">
+                    <i style={{ width: `${(t.done / Math.max(1, t.total)) * 100}%` }} />
                   </span>
                 )}
-                {s.status === "error" && <span className="thumb-error">Failed</span>}
               </button>
             </li>
           );
         })}
+        {!list.length && <li className="strip-empty">{favorites ? "Shots you mark with the heart appear here." : "Shots appear here as you take them."}</li>}
       </ol>
+      {menu && (
+        <ContextMenu at={menu.at} onClose={() => setMenu(null)}>
+          <Item checked={menu.shot.pick === 1} onSelect={() => rate(menu.shot.id, menu.shot.pick === 1 ? 0 : 1)} hint="F">
+            Favourite
+          </Item>
+          <Item checked={menu.shot.pick === -1} onSelect={() => rate(menu.shot.id, menu.shot.pick === -1 ? 0 : -1)} hint="⌫">
+            Reject
+          </Item>
+          {role === "operator" && (
+            <>
+              <Separator />
+              <Item checked={ghostId === menu.shot.id} onSelect={() => setView({ ghostId: ghostId === menu.shot.id ? null : menu.shot.id, mode: "live" })}>
+                Overlay on live view
+              </Item>
+              {platform === "macos" && (
+                <>
+                  <Separator />
+                  <Item onSelect={() => openIn("photoshop", menu.shot.id)}>Open in Photoshop</Item>
+                  <Item onSelect={() => openIn("lightroom", menu.shot.id)}>Open in Lightroom</Item>
+                  <Item onSelect={() => openIn("affinity", menu.shot.id)}>Open in Affinity</Item>
+                  <Item onSelect={() => openIn("finder", menu.shot.id)}>Show in Finder</Item>
+                </>
+              )}
+            </>
+          )}
+        </ContextMenu>
+      )}
     </nav>
   );
 }

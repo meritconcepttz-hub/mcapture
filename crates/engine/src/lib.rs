@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex};
 
 use bytes::Bytes;
 use serde::Serialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tokio::sync::{broadcast, mpsc};
 
 pub use camera::Cmd;
@@ -136,7 +136,11 @@ pub async fn start(config: Config) -> anyhow::Result<(Arc<Engine>, SocketAddr)> 
         config: config.clone(),
         hub,
         store: Mutex::new(store),
-        status: Mutex::new(Status { phase: "idle".into(), af: (0.5, 0.5), ..Default::default() }),
+        status: Mutex::new(Status {
+            phase: "idle".into(),
+            af: (0.5, 0.5),
+            ..Default::default()
+        }),
         props: Mutex::new(vec![]),
         cmd,
         share: Mutex::new(Share::default()),

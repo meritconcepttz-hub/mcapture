@@ -1,34 +1,49 @@
 import { useEffect, useRef, useState } from "react";
-import { getState, send, useApp } from "./api";
-import { getView, setView, useView } from "./view";
-import { TopBar } from "./components/TopBar";
-import { Stage, openLoupe } from "./components/Stage";
+import { getState, rate, send, useApp } from "./api";
+import { getView, goLive, setView, showShot, useView } from "./view";
+import { Sidebar, ShareSheet } from "./components/Sidebar";
+import { Bar } from "./components/Bar";
+import { Viewer } from "./components/Viewer";
 import { Readout } from "./components/Readout";
-import { Panel } from "./components/Panel";
 import { Filmstrip, visible } from "./components/Filmstrip";
-import { SettingsDialog } from "./components/SettingsDialog";
+import { Inspector } from "./components/Inspector";
+import { SettingsSheet } from "./components/SettingsSheet";
+
+// How long a new shot stays on screen before live view comes back.
+const REVIEW_MS = 3000;
 
 export function App() {
   const role = useApp((s) => s.role);
   const toasts = useApp((s) => s.toasts);
+  const inspector = useView((v) => v.inspector);
   const [settings, setSettings] = useState(false);
+  const [share, setShare] = useState(false);
+  const [side, setSide] = useState(false);
   useAutoReview();
   useKeys(() => setSettings(true));
   useEffect(() => {
     if (role === "client") setView({ mode: "review" });
   }, [role]);
+  // The mSuite menu is mLibrary's own script; it fills in its button once the page is drawn.
+  useEffect(() => {
+    if (role !== "operator" || document.querySelector("script[data-suite-js]")) return;
+    const s = document.createElement("script");
+    s.src = "/suite.js";
+    s.dataset.suiteJs = "";
+    document.body.appendChild(s);
+  }, [role]);
 
+  const inApp = navigator.userAgent.includes("mCapture");
   return (
-    <div className={`app role-${role}`}>
-      <TopBar onSettings={() => setSettings(true)} />
-      <div className="work">
-        <div className="center">
-          <Stage />
-          <Readout />
-          <Filmstrip />
-        </div>
-        <Panel />
-      </div>
+    <div className={`app role-${role} ${inspector ? "with-panel" : ""} ${side ? "side-open" : ""} ${inApp ? "in-app" : ""}`} onClick={(e) => side && (e.target as HTMLElement).closest(".side") === null && setSide(false)}>
+      {role === "operator" && <Sidebar onSettings={() => setSettings(true)} onShare={() => setShare(true)} />}
+      <main>
+        <Bar onMenu={() => setSide(true)} />
+        <Viewer />
+        <Readout />
+        <Filmstrip />
+      </main>
+      {inspector && <Inspector />}
       <div className="toasts" aria-live="polite">
         {toasts.map((t) => (
           <div key={t.id} className={`toast toast-${t.level}`} role={t.level === "error" ? "alert" : "status"}>
@@ -36,37 +51,34 @@ export function App() {
           </div>
         ))}
       </div>
-      <SettingsDialog open={settings} onClose={() => setSettings(false)} />
+      {role === "operator" && <SettingsSheet open={settings} onClose={() => setSettings(false)} />}
+      {role === "operator" && <ShareSheet open={share} onClose={() => setShare(false)} />}
     </div>
   );
 }
 
-/** Each new shot takes the stage for a few seconds, then live view returns
- * (unless the person is looking at it closely). */
+/** Each new shot takes the viewer for a moment, then live view returns,
+ * unless the person has started looking at it. */
 function useAutoReview() {
   const arrivals = useApp((s) => s.arrivals);
   const last = useApp((s) => s.lastArrived);
-  const seconds = useApp((s) => s.settings.reviewSeconds);
   const role = useApp((s) => s.role);
   const held = useView((v) => v.held);
   const timer = useRef<number>();
   useEffect(() => {
     if (!arrivals || !last) return;
     const v = getView();
-    // A client screen always follows the newest shot unless they picked one.
     if (role === "client") {
       if (!v.held) setView({ shotId: last });
       return;
     }
     if (v.mode === "review" && v.held) return;
-    setView({ mode: "review", shotId: last, loupe: null, held: false });
+    setView({ mode: "review", shotId: last, zoom: null, held: false });
     window.clearTimeout(timer.current);
-    if (seconds > 0) {
-      timer.current = window.setTimeout(() => {
-        const now = getView();
-        if (now.mode === "review" && !now.held && getState().status.phase === "connected") setView({ mode: "live" });
-      }, seconds * 1000);
-    }
+    timer.current = window.setTimeout(() => {
+      const now = getView();
+      if (now.mode === "review" && !now.held && getState().status.phase === "connected") goLive();
+    }, REVIEW_MS);
   }, [arrivals]); // eslint-disable-line
   useEffect(() => {
     if (held) window.clearTimeout(timer.current);
@@ -77,33 +89,39 @@ function useKeys(openSettings: () => void) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      if (t.closest("input, textarea, select, dialog[open]")) return;
-      if (e.metaKey || e.ctrlKey || e.altKey) {
-        if (e.key === "," && e.metaKey) (openSettings(), e.preventDefault());
+      if (t.closest("input, textarea, select, dialog[open], [role=menu]")) return;
+      if (e.metaKey || e.ctrlKey) {
+        if (e.key === ",") (openSettings(), e.preventDefault());
         return;
       }
+      if (e.altKey) return;
       const s = getState();
       const v = getView();
       const operator = s.role === "operator";
-      const shots = visible(s.shots, v.filter);
-      const cur = shots.findIndex((x) => x.id === (v.shotId ?? s.shots[s.shots.length - 1]?.id));
+      const shots = visible(s.shots, v.favorites);
+      const curId = v.shotId ?? s.shots[s.shots.length - 1]?.id;
+      const cur = shots.findIndex((x) => x.id === curId);
       const shot = shots[cur];
-      const rate = (p: Record<string, unknown>) => shot && (send({ t: "rate", id: shot.id, ...p }), setView({ held: true }));
+      const reviewing = v.mode === "review" || !operator;
       switch (e.key) {
         case " ":
           if (operator && !t.closest("button")) (send({ t: "capture" }), e.preventDefault());
           break;
         case "l":
         case "L":
-          if (operator) setView({ mode: v.mode === "live" ? "review" : "live", loupe: null, held: v.mode === "live" });
+          if (operator) v.mode === "live" ? shot && showShot(shot.id) : goLive();
           break;
         case "f":
         case "F":
-          if (operator) send({ t: "autofocus" });
+          if (reviewing && shot) rate(shot.id, shot.pick === 1 ? 0 : 1), setView({ held: true });
+          break;
+        case "Backspace":
+        case "Delete":
+          if (reviewing && shot) rate(shot.id, shot.pick === -1 ? 0 : -1), setView({ held: true });
           break;
         case "z":
         case "Z":
-          openLoupe();
+          if (shot) setView({ mode: "review", shotId: shot.id, zoom: v.zoom ? null : shot.af, held: true });
           break;
         case "p":
         case "P":
@@ -113,42 +131,28 @@ function useKeys(openSettings: () => void) {
         case "C":
           setView({ clipping: !v.clipping });
           break;
-        case "b":
-        case "B":
-          setView({ compare: !v.compare, held: true });
-          break;
         case "g":
-        case "G": {
-          const order = ["none", "thirds", "golden", "centre", "diagonal"] as const;
-          setView({ grid: order[(order.indexOf(v.grid) + 1) % order.length] });
+        case "G":
+          setView({ grid: !v.grid });
           break;
-        }
+        case "h":
+        case "H":
+          setView({ histogram: !v.histogram });
+          break;
+        case "i":
+        case "I":
+          setView({ inspector: !v.inspector });
+          break;
         case "ArrowLeft":
         case "ArrowRight": {
-          const n = shots[cur + (e.key === "ArrowLeft" ? -1 : 1)];
-          if (n) setView({ mode: "review", shotId: n.id, held: true, loupe: null });
+          const n = shots[cur + (e.key === "ArrowLeft" ? -1 : 1)] ?? (v.mode === "live" ? shots[shots.length - 1] : undefined);
+          if (n) showShot(n.id);
           e.preventDefault();
           break;
         }
-        case "0":
-        case "1":
-        case "2":
-        case "3":
-        case "4":
-        case "5":
-          rate({ rating: Number(e.key) });
-          break;
-        case "x":
-        case "X":
-          rate({ pick: shot?.pick === -1 ? 0 : -1 });
-          break;
-        case "u":
-        case "U":
-          rate({ pick: shot?.pick === 1 ? 0 : 1 });
-          break;
         case "Escape":
-          if (v.loupe) setView({ loupe: null });
-          else if (operator && v.mode === "review") setView({ mode: "live", held: false });
+          if (v.zoom) setView({ zoom: null });
+          else if (operator && v.mode === "review") goLive();
           break;
       }
     };

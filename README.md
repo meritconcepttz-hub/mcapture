@@ -6,14 +6,15 @@ You see live view on the big screen, change the camera's settings, take the pict
 
 ## What it does today
 
-- **Connect over Wi-Fi.** Finds cameras on the network (Bonjour on the Mac, plus a scan of the local network that also works on iPad), or connects by address, including the camera's own hotspot at 192.168.1.1.
-- **One-time PIN pairing** for the ZR, Z8, Z9, Zf and other recent bodies: both screens show the same code, you confirm, press OK on the camera, and mCapture reconnects by itself. The Z 7II and older need no pairing.
-- **Live view** with tap-to-move focus point, autofocus, manual focus nudges, grids (thirds, golden ratio, centre, diagonals), crop guides (4:5, 1:1, 9:16, 16:9, 2:3, 5:7), focus peaking, clipping warnings, a live histogram, and a ghost overlay of any earlier shot for matching angles across a series.
-- **Camera settings** from the app: shutter, aperture, ISO, exposure compensation, white balance, focus mode, metering, release mode, image quality, image size, and where files are saved (camera card and this device, or this device only).
-- **Every shot reviewed as it arrives.** RAW, JPEG or both; the full-size JPEG inside each NEF is used for review. Each shot gets a sharpness score at the focus point, a warning when the sharpest area is somewhere else (focus missed the subject), highlight and shadow clipping, an RGB histogram and a sharpness map. A 100% focus check reads the full-resolution picture. Compare any shot with the one before.
-- **Projects.** One folder per project in `Pictures/mCapture`, files named by a template (`{project}_{seq}` by default), ratings, pick or reject, colour labels and notes. Ratings and labels go into `.xmp` sidecars that Lightroom reads.
-- **Lightroom, Photoshop, Affinity.** Each original can also be copied into a folder Lightroom Classic auto-imports from. On the Mac, open any shot in Photoshop, Lightroom or Affinity, or show it in Finder.
-- **Client view.** Turn it on and a client or art director opens a link (or scans the QR code) on their own iPad, phone or laptop on the same Wi-Fi. They see shots as they arrive and can pick, rate and leave notes; they cannot touch the camera.
+It looks and works like mLibrary: the camera and your projects on the left, the picture in the middle, details in a side panel you can hide. Everything is one click or one key.
+
+- **Connect.** Cameras on the network appear in the sidebar by themselves; click one. mCapture reconnects to the last camera when it opens. A ZR, Z8, Z9 or Zf shows a code the first time: check it, click Yes, press OK on the camera. The Z 7II needs nothing.
+- **Shoot.** Click the picture to focus there, as on an iPhone. Shutter, aperture, ISO and exposure compensation sit under the picture; click one for its list or scroll over it like the camera's dial. The copper button (or Space) takes the picture. The rest of the camera's settings are in the side panel.
+- **Check.** Each shot shows for three seconds as it lands, labelled In focus, Slightly soft, Focus missed the subject or Out of focus, and flagged when highlights are clipped. Double-click to see it at 100% from the full-resolution file; click to move around. Click any thumbnail to keep a shot on screen.
+- **Keep or reject.** The heart marks a favourite and the cross rejects. Lightroom reads them from the `.xmp` beside each raw file as five stars and as rejected.
+- **View.** Grid, focus peaking, clipping, histogram and crop guides (4:5, 1:1, 9:16, 16:9, 2:3) are in the View menu. Right-click a thumbnail to lay it over live view, to match angles across a product series, or to open it in Photoshop, Lightroom or Affinity.
+- **Projects.** One folder per project in `Pictures/mCapture`; switch or start one from the sidebar. Files are named by project and number (or by date, or as the camera names them).
+- **Share with client.** One click shows a QR code. A client or art director on the same Wi-Fi follows the shoot on their iPad or phone and can mark favourites; they cannot touch the camera.
 
 ## Tested so far, and what is not
 
@@ -77,17 +78,15 @@ Shots taken on the iPad are in the Files app under On My iPad › mCapture.
 | Key | Does |
 | --- | --- |
 | Space | Take a picture |
-| L | Switch between live view and review |
-| F | Autofocus |
-| Z | Check focus at 100% |
-| P | Focus peaking |
-| C | Clipping |
-| G | Next grid |
-| B | Compare with the previous shot |
+| L | Live view or the last shot |
 | ← → | Previous or next shot |
-| 1–5, 0 | Rating |
-| U / X | Pick / reject |
-| Esc | Close the focus check, back to live view |
+| F | Favourite |
+| Delete | Reject |
+| Z | 100% at the focus point |
+| Esc | Back to the whole picture, then to live view |
+| G, P, C, H | Grid, focus peaking, clipping, histogram |
+| I | Side panel |
+| ⌘ , | Settings |
 
 ## How it is built
 

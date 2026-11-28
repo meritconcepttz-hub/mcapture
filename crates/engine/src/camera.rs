@@ -6,10 +6,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use ptp::nikon::{Camera, Opened};
-use ptp::types::{ev, prop, rc, Event, PropDesc, NIKON_SDRAM_HANDLE};
 use ptp::Error;
-use serde_json::{json, Value};
+use ptp::nikon::{Camera, Opened};
+use ptp::types::{Event, NIKON_SDRAM_HANDLE, PropDesc, ev, prop, rc};
+use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
 use crate::props::{self, CONTROLS};
@@ -18,7 +18,8 @@ use crate::{Engine, Out};
 
 #[derive(Debug, Clone)]
 pub enum Cmd {
-    Connect { host: String, port: u16 },
+    /// `quiet`: the app reconnecting by itself at launch; if the camera is not there, say nothing.
+    Connect { host: String, port: u16, quiet: bool },
     Cancel,
     PairConfirm,
     Disconnect,
@@ -38,7 +39,7 @@ enum End {
 pub async fn run(e: Arc<Engine>, mut rx: mpsc::UnboundedReceiver<Cmd>) {
     while let Some(cmd) = rx.recv().await {
         match cmd {
-            Cmd::Connect { host, port } => connect(&e, &mut rx, host, port).await,
+            Cmd::Connect { host, port, quiet } => connect(&e, &mut rx, host, port, quiet).await,
             Cmd::Cancel | Cmd::Disconnect => e.update_status(|s| {
                 s.phase = "idle".into();
                 s.error.clear();
@@ -54,7 +55,10 @@ fn paired_check(e: &Engine) -> impl Fn(&[u8; 16]) -> bool + Send + Sync + use<> 
 }
 
 fn guid_and_name(e: &Engine) -> ([u8; 16], String) {
-    (e.store.lock().unwrap().settings.guid_bytes(), e.config.host_name.clone())
+    (
+        e.store.lock().unwrap().settings.guid_bytes(),
+        e.config.host_name.clone(),
+    )
 }
 
 fn explain(err: &Error) -> String {
@@ -67,13 +71,17 @@ fn explain(err: &Error) -> String {
     }
 }
 
-async fn open(e: &Engine, host: &str, port: u16) -> Result<(Opened, mpsc::UnboundedReceiver<Event>), Error> {
+async fn open(
+    e: &Engine,
+    host: &str,
+    port: u16,
+) -> Result<(Opened, mpsc::UnboundedReceiver<Event>), Error> {
     let (guid, name) = guid_and_name(e);
     let paired = paired_check(e);
     Camera::open(host, port, guid, &name, &paired).await
 }
 
-async fn connect(e: &Arc<Engine>, rx: &mut mpsc::UnboundedReceiver<Cmd>, host: String, port: u16) {
+async fn connect(e: &Arc<Engine>, rx: &mut mpsc::UnboundedReceiver<Cmd>, host: String, port: u16, quiet: bool) {
     e.update_status(|s| {
         s.phase = "connecting".into();
         s.host = host.clone();
@@ -88,12 +96,21 @@ async fn connect(e: &Arc<Engine>, rx: &mut mpsc::UnboundedReceiver<Cmd>, host: S
         }
     };
     let (camera, events) = match opened {
+        Err(_) if quiet => {
+            e.update_status(|s| {
+                s.phase = "idle".into();
+                s.error.clear();
+            });
+            return;
+        }
         Err(err) => return fail(e, explain(&err)),
         Ok((Opened::Ready(cam), events)) => (cam, events),
-        Ok((Opened::NeedsPairing { camera, code }, events)) => match pair(e, rx, camera, code, events, &host, port).await {
-            Some(c) => c,
-            None => return,
-        },
+        Ok((Opened::NeedsPairing { camera, code }, events)) => {
+            match pair(e, rx, camera, code, events, &host, port).await {
+                Some(c) => c,
+                None => return,
+            }
+        }
     };
     {
         let mut st = e.store.lock().unwrap();
@@ -147,7 +164,13 @@ async fn wait_cancel(rx: &mut mpsc::UnboundedReceiver<Cmd>) {
     std::future::pending::<()>().await
 }
 
-async fn reconnect(e: &Engine, rx: &mut mpsc::UnboundedReceiver<Cmd>, host: &str, port: u16, max: Duration) -> Option<(Camera, mpsc::UnboundedReceiver<Event>)> {
+async fn reconnect(
+    e: &Engine,
+    rx: &mut mpsc::UnboundedReceiver<Cmd>,
+    host: &str,
+    port: u16,
+    max: Duration,
+) -> Option<(Camera, mpsc::UnboundedReceiver<Event>)> {
     let start = Instant::now();
     loop {
         let attempt = tokio::select! {
@@ -160,7 +183,10 @@ async fn reconnect(e: &Engine, rx: &mut mpsc::UnboundedReceiver<Cmd>, host: &str
         match attempt {
             Ok((Opened::Ready(c), ev)) => return Some((c, ev)),
             Ok((Opened::NeedsPairing { .. }, _)) => {
-                fail(e, "The camera asked to pair again. Connect again to pair.".into());
+                fail(
+                    e,
+                    "The camera asked to pair again. Connect again to pair.".into(),
+                );
                 return None;
             }
             Err(err @ Error::InitFail(_)) => {
@@ -277,10 +303,18 @@ async fn load_props(cam: &Camera) -> HashMap<u16, PropDesc> {
 }
 
 fn views(descs: &HashMap<u16, PropDesc>) -> Vec<props::PropView> {
-    CONTROLS.iter().filter_map(|c| descs.get(&c.code).map(|d| props::view(c, d))).collect()
+    CONTROLS
+        .iter()
+        .filter_map(|c| descs.get(&c.code).map(|d| props::view(c, d)))
+        .collect()
 }
 
-async fn run_session(e: &Arc<Engine>, rx: &mut mpsc::UnboundedReceiver<Cmd>, cam: Arc<Camera>, mut events: mpsc::UnboundedReceiver<Event>) -> End {
+async fn run_session(
+    e: &Arc<Engine>,
+    rx: &mut mpsc::UnboundedReceiver<Cmd>,
+    cam: Arc<Camera>,
+    mut events: mpsc::UnboundedReceiver<Event>,
+) -> End {
     let mut descs = load_props(&cam).await;
     if descs.is_empty() {
         // A body that answers the handshake but refuses property reads has
@@ -305,12 +339,20 @@ async fn run_session(e: &Arc<Engine>, rx: &mut mpsc::UnboundedReceiver<Cmd>, cam
         s.busy = false;
     });
 
-    let live = Arc::new(Live { on: AtomicBool::new(true), size: Mutex::new((0, 0)) });
+    let live = Arc::new(Live {
+        on: AtomicBool::new(true),
+        size: Mutex::new((0, 0)),
+    });
     let (fatal_tx, mut fatal_rx) = mpsc::unbounded_channel::<String>();
     let (poll_tx, mut poll_rx) = mpsc::unbounded_channel::<Event>();
     let (dl_tx, dl_rx) = mpsc::unbounded_channel::<u32>();
 
-    let lv_task = tokio::spawn(live_view(e.clone(), cam.clone(), live.clone(), fatal_tx.clone()));
+    let lv_task = tokio::spawn(live_view(
+        e.clone(),
+        cam.clone(),
+        live.clone(),
+        fatal_tx.clone(),
+    ));
     let poll_task = tokio::spawn({
         let cam = cam.clone();
         let fatal = fatal_tx.clone();
@@ -404,7 +446,11 @@ async fn run_session(e: &Arc<Engine>, rx: &mut mpsc::UnboundedReceiver<Cmd>, cam
                 let _ = dl_tx.send(event.param);
             }
             ev::NIKON_OBJECT_ADDED_IN_SDRAM => {
-                let _ = dl_tx.send(if event.param == 0 { NIKON_SDRAM_HANDLE } else { event.param });
+                let _ = dl_tx.send(if event.param == 0 {
+                    NIKON_SDRAM_HANDLE
+                } else {
+                    event.param
+                });
             }
             ev::DEVICE_PROP_CHANGED => {
                 let code = event.param as u16;
@@ -435,7 +481,11 @@ async fn run_session(e: &Arc<Engine>, rx: &mut mpsc::UnboundedReceiver<Cmd>, cam
 }
 
 fn desc_label(code: u16) -> &'static str {
-    CONTROLS.iter().find(|c| c.code == code).map(|c| c.label).unwrap_or("setting")
+    CONTROLS
+        .iter()
+        .find(|c| c.code == code)
+        .map(|c| c.label)
+        .unwrap_or("setting")
 }
 
 /// Width and height from a JPEG's SOF marker.
@@ -449,14 +499,22 @@ fn jpeg_size(j: &[u8]) -> Option<(u32, u32)> {
         let m = j[i + 1];
         let len = u16::from_be_bytes([j[i + 2], j[i + 3]]) as usize;
         if (0xC0..=0xCF).contains(&m) && m != 0xC4 && m != 0xC8 && m != 0xCC {
-            return Some((u16::from_be_bytes([j[i + 7], j[i + 8]]) as u32, u16::from_be_bytes([j[i + 5], j[i + 6]]) as u32));
+            return Some((
+                u16::from_be_bytes([j[i + 7], j[i + 8]]) as u32,
+                u16::from_be_bytes([j[i + 5], j[i + 6]]) as u32,
+            ));
         }
         i += 2 + len;
     }
     None
 }
 
-async fn live_view(e: Arc<Engine>, cam: Arc<Camera>, live: Arc<Live>, fatal: mpsc::UnboundedSender<String>) {
+async fn live_view(
+    e: Arc<Engine>,
+    cam: Arc<Camera>,
+    live: Arc<Live>,
+    fatal: mpsc::UnboundedSender<String>,
+) {
     let mut started = false;
     let mut warned = false;
     loop {
@@ -523,13 +581,22 @@ async fn live_view(e: Arc<Engine>, cam: Arc<Camera>, live: Arc<Live>, fatal: mps
     }
 }
 
-async fn capture(e: Arc<Engine>, cam: Arc<Camera>, live: Arc<Live>, af: bool, sdram: bool, fatal: mpsc::UnboundedSender<String>) {
+async fn capture(
+    e: Arc<Engine>,
+    cam: Arc<Camera>,
+    live: Arc<Live>,
+    af: bool,
+    sdram: bool,
+    fatal: mpsc::UnboundedSender<String>,
+) {
     e.update_status(|s| s.busy = true);
     let in_live_view = live.on.load(Ordering::SeqCst);
     // In live view the shutter command will not focus by itself: focus first.
     if af && in_live_view {
         match cam.autofocus().await {
-            Err(err) if err.code() == Some(rc::NIKON_OUT_OF_FOCUS) => e.toast("warn", "Could not focus; took the picture anyway."),
+            Err(err) if err.code() == Some(rc::NIKON_OUT_OF_FOCUS) => {
+                e.toast("warn", "Could not focus; took the picture anyway.")
+            }
             Err(err) if err.is_fatal() => {
                 let _ = fatal.send(err.to_string());
                 return;
@@ -546,12 +613,20 @@ async fn capture(e: Arc<Engine>, cam: Arc<Camera>, live: Arc<Live>, af: bool, sd
             let _ = fatal.send(err.to_string());
             return;
         }
-        Err(err) => e.toast("warn", format!("The camera did not take the picture: {err}")),
+        Err(err) => e.toast(
+            "warn",
+            format!("The camera did not take the picture: {err}"),
+        ),
     }
     e.update_status(|s| s.busy = false);
 }
 
-async fn downloader(e: Arc<Engine>, cam: Arc<Camera>, mut rx: mpsc::UnboundedReceiver<u32>, fatal: mpsc::UnboundedSender<String>) {
+async fn downloader(
+    e: Arc<Engine>,
+    cam: Arc<Camera>,
+    mut rx: mpsc::UnboundedReceiver<u32>,
+    fatal: mpsc::UnboundedSender<String>,
+) {
     let mut seen = Seen::default();
     while let Some(handle) = rx.recv().await {
         let info = match cam.object_info(handle).await {
@@ -565,7 +640,10 @@ async fn downloader(e: Arc<Engine>, cam: Arc<Camera>, mut rx: mpsc::UnboundedRec
         if info.format == 0x3001 || info.compressed_size == 0 {
             continue;
         }
-        if !seen.first_time(format!("{handle}/{}/{}/{}", info.filename, info.compressed_size, info.capture_date)) {
+        if !seen.first_time(format!(
+            "{handle}/{}/{}/{}",
+            info.filename, info.compressed_size, info.capture_date
+        )) {
             continue;
         }
         let af = e.status.lock().unwrap().af;
@@ -624,17 +702,27 @@ async fn downloader(e: Arc<Engine>, cam: Arc<Camera>, mut rx: mpsc::UnboundedRec
                     let _ = fatal.send(err.to_string());
                     return;
                 }
-                e.toast("warn", format!("Could not download {}: {err}", info.filename));
+                e.toast(
+                    "warn",
+                    format!("Could not download {}: {err}", info.filename),
+                );
                 continue;
             }
         };
 
         let (dir, lr, name) = {
             let st = e.store.lock().unwrap();
-            (st.dir.clone(), st.settings.lightroom_folder.clone(), shot.name.clone())
+            (
+                st.dir.clone(),
+                st.settings.lightroom_folder.clone(),
+                shot.name.clone(),
+            )
         };
         let camera_file = info.filename.clone();
-        let saved = tokio::task::spawn_blocking(move || store::save_file(&dir, &lr, &name, &camera_file, &data, af)).await;
+        let saved = tokio::task::spawn_blocking(move || {
+            store::save_file(&dir, &lr, &name, &camera_file, &data, af)
+        })
+        .await;
         let saved = match saved {
             Ok(Ok(s)) => s,
             other => {

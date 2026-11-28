@@ -1,142 +1,126 @@
-import { useEffect, useRef, useState } from "react";
-import { send, useApp } from "../api";
+import { rate, send, useApp } from "../api";
 import type { Prop, Shot } from "../types";
 import { useView } from "../view";
-import { useCurrentShot } from "./Stage";
+import { IconCheck, IconHeart, IconReject, IconWarn } from "./Icons";
+import { Item, Popup } from "./Menu";
+import { useCurrentShot, verdictOf } from "./Viewer";
 
-const LIVE_KEYS = ["shutter", "aperture", "iso", "ev", "wb", "quality"];
-
-/** The viewfinder data line under the picture. Live: every value is a
- * control. Review: what the shown picture was taken at. */
+/** The line under the picture. Live: the exposure, each value a menu, and the shutter.
+ * A shot: how it was taken, whether it is sharp, and Favourite / Reject. */
 export function Readout() {
   const mode = useView((v) => v.mode);
   const role = useApp((s) => s.role);
   const shot = useCurrentShot();
-  if (mode === "review" || role === "client") return shot ? <ShotReadout shot={shot} /> : <div className="readout" />;
-  return <LiveReadout />;
+  if (role === "client" || mode === "review") return <ShotLine shot={shot} />;
+  return <LiveLine />;
 }
 
-function LiveReadout() {
+const LIVE = ["shutter", "aperture", "iso", "ev"];
+
+function LiveLine() {
   const props = useApp((s) => s.props);
-  const battery = props.find((p) => p.key === "battery");
+  const status = useApp((s) => s.status);
   const mode = props.find((p) => p.key === "mode");
-  const shown = LIVE_KEYS.map((k) => props.find((p) => p.key === k)).filter((p): p is Prop => !!p);
-  if (!shown.length) return <div className="readout readout-empty">Camera settings appear here once a camera is connected.</div>;
+  const shown = LIVE.map((k) => props.find((p) => p.key === k)).filter((p): p is Prop => !!p);
+  const ready = status.phase === "connected";
   return (
     <div className="readout" role="toolbar" aria-label="Exposure">
-      {mode && <span className="readout-mode" title="Exposure mode, set on the camera's dial">{mode.text}</span>}
+      {mode && (
+        <span className="mode" title="Exposure mode, set on the camera's dial">
+          {mode.text}
+        </span>
+      )}
       {shown.map((p) => (
         <Value key={p.key} prop={p} />
       ))}
-      {battery && <span className={`readout-battery ${Number(battery.value) < 20 ? "low" : ""}`}>{battery.text}</span>}
+      {!shown.length && <span className="dim" style={{ fontSize: 13, paddingLeft: 6 }}>{ready ? "" : "The camera's exposure shows here."}</span>}
+      <span className="grow" />
+      <button className={`shutter ${status.busy ? "busy" : ""}`} disabled={!ready} onClick={() => send({ t: "capture" })} aria-label="Take a picture" title="Take a picture (Space)">
+        <span />
+      </button>
     </div>
   );
 }
-
-const big = new Set(["shutter", "aperture", "iso", "ev"]);
 
 function Value({ prop }: { prop: Prop }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  const can = prop.writable && prop.options.length > 1;
   const i = prop.options.findIndex((o) => o.value === prop.value);
-  const step = (d: number) => {
-    const o = prop.options[i + d];
-    if (o) send({ t: "set", key: prop.key, value: o.value });
-  };
-  useEffect(() => {
-    if (!open) return;
-    const close = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
-    window.addEventListener("pointerdown", close);
-    return () => window.removeEventListener("pointerdown", close);
-  }, [open]);
-  useEffect(() => {
-    // Scroll the list so the current value is in view.
-    if (open) ref.current?.querySelector(".is-current")?.scrollIntoView({ block: "center" });
-  }, [open]);
-  // The wheel steps through values without opening the list.
-  const wheel = useRef(0);
+  const can = prop.writable && prop.options.length > 1;
+  const label = prop.key === "iso" ? "ISO" : prop.key === "ev" ? "EV" : null;
+  const content = (
+    <>
+      {label && <small>{label}</small>}
+      {prop.text}
+    </>
+  );
+  if (!can) return <span className="rv" title={prop.label}>{content}</span>;
   return (
-    <div className={`readout-item ${big.has(prop.key) ? "readout-big" : ""}`} ref={ref}>
-      <button
-        className="readout-value"
-        disabled={!can}
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        aria-label={`${prop.label}: ${prop.text}`}
-        title={can ? `${prop.label}. Click for the list, scroll or use the arrow keys to step.` : prop.label}
-        onClick={() => setOpen((o) => !o)}
-        onKeyDown={(e) => {
-          if (e.key === "ArrowUp" || e.key === "ArrowRight") (step(1), e.preventDefault());
-          if (e.key === "ArrowDown" || e.key === "ArrowLeft") (step(-1), e.preventDefault());
-          if (e.key === "Escape") setOpen(false);
-        }}
-        onWheel={(e) => {
-          if (!can) return;
-          wheel.current += e.deltaY;
-          if (Math.abs(wheel.current) > 40) {
-            step(wheel.current > 0 ? 1 : -1);
-            wheel.current = 0;
-          }
-        }}
-      >
-        {prop.key === "iso" && <small>ISO</small>}
-        {prop.key === "ev" && <small>±</small>}
-        {prop.text}
-      </button>
-      {open && (
-        <ul className="readout-list" role="listbox" aria-label={prop.label}>
-          {prop.options.map((o) => (
-            <li key={String(o.value)}>
-              <button
-                role="option"
-                aria-selected={o.value === prop.value}
-                className={o.value === prop.value ? "is-current" : ""}
-                onClick={() => {
-                  send({ t: "set", key: prop.key, value: o.value });
-                  setOpen(false);
-                }}
-              >
-                {o.text}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+    <div
+      onWheel={(e) => {
+        // Scroll steps through the values, like turning the camera's dial.
+        const o = prop.options[i + (e.deltaY > 0 ? 1 : -1)];
+        if (o && Math.abs(e.deltaY) > 2) send({ t: "set", key: prop.key, value: o.value });
+      }}
+    >
+      <Popup label={prop.label} title={`${prop.label}: click to choose, or scroll`} className="rv" place="above" align="center" button={content}>
+        {prop.options.map((o) => (
+          <Item key={String(o.value)} checked={o.value === prop.value} onSelect={() => send({ t: "set", key: prop.key, value: o.value })}>
+            {o.text}
+          </Item>
+        ))}
+      </Popup>
     </div>
   );
 }
 
-function ShotReadout({ shot }: { shot: Shot }) {
+function ShotLine({ shot }: { shot?: Shot }) {
+  if (!shot) return <div className="readout" />;
   const x = shot.exif;
-  const a = shot.analysis;
+  const v = shot.analysis ? verdictOf(shot) : null;
   return (
-    <div className="readout readout-shot" aria-label="How this picture was taken">
-      <span className="readout-name">{shot.name}</span>
-      {x.shutter && <span className="readout-item readout-big"><span className="readout-value">{x.shutter}</span></span>}
-      {x.aperture && <span className="readout-item readout-big"><span className="readout-value">{x.aperture}</span></span>}
+    <div className="readout" aria-label="This shot">
+      <span className="shotname">{shot.name}</span>
+      {x.shutter && <span className="rv">{x.shutter}</span>}
+      {x.aperture && <span className="rv">{x.aperture}</span>}
       {x.iso && (
-        <span className="readout-item readout-big">
-          <span className="readout-value"><small>ISO</small>{x.iso}</span>
+        <span className="rv">
+          <small>ISO</small>
+          {x.iso}
         </span>
       )}
-      {x.focal && <span className="readout-item"><span className="readout-value">{x.focal}</span></span>}
-      {a && <Verdict shot={shot} />}
+      <span className="grow" />
+      {v && (
+        <span className={`verdict ${v.tone}`} title={v.detail}>
+          {v.tone === "ok" ? <IconCheck /> : <IconWarn />}
+          {v.text}
+        </span>
+      )}
+      <FavReject shot={shot} />
     </div>
   );
 }
 
-export function Verdict({ shot }: { shot: Shot }) {
-  const a = shot.analysis;
-  if (!a) return null;
-  const focus = { sharp: ["ok", "Sharp"], check: ["warn", "Check focus"], soft: ["bad", "Soft"] }[a.verdict];
-  const exp = a.exposure === "ok" ? null : a.exposure === "over" ? (a.highlights > 0.5 ? `Highlights clipped ${a.highlights.toFixed(1)}%` : "Very bright") : a.shadows > 3 ? `Shadows blocked ${a.shadows.toFixed(1)}%` : "Very dark";
+export function FavReject({ shot, labels }: { shot: Shot; labels?: boolean }) {
+  if (labels)
+    return (
+      <>
+        <button className={`btn outline ${shot.pick === 1 ? "on-fav" : ""}`} aria-pressed={shot.pick === 1} onClick={() => rate(shot.id, shot.pick === 1 ? 0 : 1)} title="F">
+          <IconHeart filled={shot.pick === 1} />
+          Favourite
+        </button>
+        <button className={`btn outline ${shot.pick === -1 ? "on-rej" : ""}`} aria-pressed={shot.pick === -1} onClick={() => rate(shot.id, shot.pick === -1 ? 0 : -1)} title="Delete">
+          <IconReject />
+          {shot.pick === -1 ? "Rejected" : "Reject"}
+        </button>
+      </>
+    );
   return (
-    <span className="verdicts">
-      <span className={`chip chip-${focus[0]}`} title={a.note}>
-        {focus[1]} <b>{a.focusScore}</b>
-      </span>
-      {exp && <span className="chip chip-warn">{exp}</span>}
-    </span>
+    <>
+      <button className={`icon-btn fav ${shot.pick === 1 ? "on" : ""}`} aria-pressed={shot.pick === 1} onClick={() => rate(shot.id, shot.pick === 1 ? 0 : 1)} title="Favourite (F)" aria-label="Favourite">
+        <IconHeart filled={shot.pick === 1} />
+      </button>
+      <button className={`icon-btn fav rej ${shot.pick === -1 ? "on" : ""}`} aria-pressed={shot.pick === -1} onClick={() => rate(shot.id, shot.pick === -1 ? 0 : -1)} title="Reject (Delete)" aria-label="Reject">
+        <IconReject />
+      </button>
+    </>
   );
 }

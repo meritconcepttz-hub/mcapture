@@ -1,7 +1,7 @@
 //! The checks run on every shot as it arrives: histogram, clipping,
 //! exposure, and where in the frame it is sharp.
 
-use image::{imageops::FilterType, GrayImage, RgbImage};
+use image::{GrayImage, RgbImage, imageops::FilterType};
 use serde::{Deserialize, Serialize};
 
 /// Width the frame is scaled to before measuring, so scores compare
@@ -60,8 +60,18 @@ pub fn analyse(img: &RgbImage, af: (f32, f32)) -> Analysis {
         }
         sum += l as f64;
     }
-    let top = hist.iter().flat_map(|h| h.iter()).copied().max().unwrap_or(1).max(1) as f32;
-    let scale = |h: &[u32; 64]| h.iter().map(|v| ((*v as f32 / top).sqrt() * 1000.0) as u16).collect::<Vec<_>>();
+    let top = hist
+        .iter()
+        .flat_map(|h| h.iter())
+        .copied()
+        .max()
+        .unwrap_or(1)
+        .max(1) as f32;
+    let scale = |h: &[u32; 64]| {
+        h.iter()
+            .map(|v| ((*v as f32 / top).sqrt() * 1000.0) as u16)
+            .collect::<Vec<_>>()
+    };
     let highlights = hi as f32 * 100.0 / n as f32;
     let shadows = lo as f32 * 100.0 / n as f32;
     let mean = (sum / n as f64) as f32;
@@ -99,7 +109,9 @@ pub fn analyse(img: &RgbImage, af: (f32, f32)) -> Analysis {
 }
 
 fn score(energy: f32) -> u8 {
-    (100.0 * (1.0 - (-energy / SHARP_SCALE).exp())).round().clamp(0.0, 100.0) as u8
+    (100.0 * (1.0 - (-energy / SHARP_SCALE).exp()))
+        .round()
+        .clamp(0.0, 100.0) as u8
 }
 
 /// Variance of the Laplacian per tile, on a fixed-width grey copy.
@@ -115,7 +127,12 @@ fn sharpness(img: &RgbImage, af: (f32, f32)) -> (Vec<u8>, u8, u8, (f32, f32)) {
         let ty = (y * ROWS / h).min(ROWS - 1);
         for x in 1..w.saturating_sub(1) {
             let c = px[y * w + x] as f32;
-            let lap = (px[y * w + x - 1] as f32 + px[y * w + x + 1] as f32 + px[(y - 1) * w + x] as f32 + px[(y + 1) * w + x] as f32 - 4.0 * c) / 255.0;
+            let lap = (px[y * w + x - 1] as f32
+                + px[y * w + x + 1] as f32
+                + px[(y - 1) * w + x] as f32
+                + px[(y + 1) * w + x] as f32
+                - 4.0 * c)
+                / 255.0;
             let t = &mut sums[ty * COLS + (x * COLS / w).min(COLS - 1)];
             t.0 += lap as f64;
             t.1 += (lap * lap) as f64;
@@ -130,8 +147,16 @@ fn sharpness(img: &RgbImage, af: (f32, f32)) -> (Vec<u8>, u8, u8, (f32, f32)) {
         })
         .collect();
     let grid: Vec<u8> = energy.iter().map(|e| score(*e)).collect();
-    let (best_i, best) = grid.iter().enumerate().max_by_key(|(_, v)| **v).map(|(i, v)| (i, *v)).unwrap_or((0, 0));
-    let best_at = (((best_i % COLS) as f32 + 0.5) / COLS as f32, ((best_i / COLS) as f32 + 0.5) / ROWS as f32);
+    let (best_i, best) = grid
+        .iter()
+        .enumerate()
+        .max_by_key(|(_, v)| **v)
+        .map(|(i, v)| (i, *v))
+        .unwrap_or((0, 0));
+    let best_at = (
+        ((best_i % COLS) as f32 + 0.5) / COLS as f32,
+        ((best_i / COLS) as f32 + 0.5) / ROWS as f32,
+    );
     // At the focus point, take the best of the 3x3 tiles around it: the
     // subject rarely fills one tile exactly.
     let fx = ((af.0 * COLS as f32) as usize).min(COLS - 1);
@@ -153,10 +178,19 @@ fn verdict(at: u8, best: u8, best_at: (f32, f32), af: (f32, f32)) -> (&'static s
     if at >= 60 {
         ("sharp", "Sharp at the focus point.".into())
     } else if best >= 60 && far && (at as f32) < best as f32 * 0.7 {
-        ("check", "Sharpest away from the focus point: focus may have missed the subject.".into())
+        (
+            "check",
+            "Sharpest away from the focus point: focus may have missed the subject.".into(),
+        )
     } else if at >= 35 {
-        ("check", "Slightly soft at the focus point. Zoom in to check.".into())
+        (
+            "check",
+            "Slightly soft at the focus point. Zoom in to check.".into(),
+        )
     } else {
-        ("soft", "Soft at the focus point: missed focus or camera shake.".into())
+        (
+            "soft",
+            "Soft at the focus point: missed focus or camera shake.".into(),
+        )
     }
 }

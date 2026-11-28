@@ -35,21 +35,41 @@ pub async fn discover(wait: Duration) -> Vec<Found> {
 
 async fn bonjour(wait: Duration) -> Vec<Found> {
     tokio::task::spawn_blocking(move || {
-        let Ok(mdns) = mdns_sd::ServiceDaemon::new() else { return vec![] };
-        let Ok(rx) = mdns.browse("_ptp._tcp.local.") else { return vec![] };
+        let Ok(mdns) = mdns_sd::ServiceDaemon::new() else {
+            return vec![];
+        };
+        let Ok(rx) = mdns.browse("_ptp._tcp.local.") else {
+            return vec![];
+        };
         let deadline = std::time::Instant::now() + wait;
         let mut out = vec![];
         while let Some(left) = deadline.checked_duration_since(std::time::Instant::now()) {
             match rx.recv_timeout(left) {
                 Ok(mdns_sd::ServiceEvent::ServiceResolved(info)) => {
-                    let Some(ip) = info.get_addresses().iter().find(|a| a.is_ipv4()).map(|a| a.to_string()) else { continue };
+                    let Some(ip) = info
+                        .get_addresses()
+                        .iter()
+                        .find(|a| a.is_ipv4())
+                        .map(|a| a.to_string())
+                    else {
+                        continue;
+                    };
                     let apps = info.get_property_val_str("apps").unwrap_or("").to_string();
-                    let name = info.get_fullname().split("._ptp").next().unwrap_or("Camera").replace('_', " ");
+                    let name = info
+                        .get_fullname()
+                        .split("._ptp")
+                        .next()
+                        .unwrap_or("Camera")
+                        .replace('_', " ");
                     out.push(Found {
                         name,
                         host: ip,
                         port: info.get_port(),
-                        paired: if apps.is_empty() { None } else { Some(apps != "PAIR") },
+                        paired: if apps.is_empty() {
+                            None
+                        } else {
+                            Some(apps != "PAIR")
+                        },
                         via: "bonjour".into(),
                     });
                 }
@@ -94,7 +114,11 @@ async fn sweep(wait: Duration) -> Vec<Found> {
             let addr = (ip, ptp::ptpip::PORT);
             match tokio::time::timeout(per, tokio::net::TcpStream::connect(addr)).await {
                 Ok(Ok(_)) => Some(Found {
-                    name: if ip.is_loopback() { "Camera on this computer".into() } else { "Camera".into() },
+                    name: if ip.is_loopback() {
+                        "Camera on this computer".into()
+                    } else {
+                        "Camera".into()
+                    },
                     host: ip.to_string(),
                     port: ptp::ptpip::PORT,
                     paired: None,
