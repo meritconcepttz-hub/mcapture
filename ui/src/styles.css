@@ -94,7 +94,8 @@ img { display: block; }
 .app.with-panel { grid-template-columns: var(--side-w) minmax(0, 1fr) 300px; }
 .app.role-client { grid-template-columns: minmax(0, 1fr); }
 .app.role-client.with-panel { grid-template-columns: minmax(0, 1fr) 300px; }
-main { min-width: 0; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto; }
+main { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+main > .viewer { flex: 1; }
 
 /* ---------------------------------------------------------------- sidebar */
 
@@ -187,6 +188,10 @@ select.pick { height: 30px; width: 100%; border-radius: 8px; border: 1px solid h
 .bar-title .dim { font-weight: 400; font-size: 13px; }
 .bar-tools { display: flex; align-items: center; gap: 4px; }
 .bar .brand { padding: 0; font-size: 17px; }
+
+/* A newer version is ready. */
+.updatebar { display: flex; align-items: center; gap: 10px; padding: 8px 12px 8px 16px; background: hsl(var(--primary) / 0.14); border-bottom: 1px solid hsl(var(--primary) / 0.35); font-size: 13px; }
+.updatebar span { flex: 1; }
 
 /* ---------------------------------------------------------------- menus */
 

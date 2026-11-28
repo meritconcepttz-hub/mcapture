@@ -37,6 +37,14 @@ pub struct Config {
     pub host_name: String,
 }
 
+#[derive(Default)]
+pub struct AppInfo {
+    pub version: String,
+    /// A newer version, installed and waiting for a restart.
+    pub ready: Option<String>,
+    pub restart: Option<Box<dyn Fn() + Send + Sync>>,
+}
+
 #[derive(Clone)]
 pub enum Out {
     Text(Arc<str>),
@@ -76,6 +84,8 @@ pub struct Engine {
     pub cmd: mpsc::UnboundedSender<Cmd>,
     pub share: Mutex<Share>,
     pub share_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
+    /// The app around the engine: its version, and how to restart it after an update.
+    pub app: Mutex<AppInfo>,
     /// Cameras on a USB cable now.
     pub usb: Mutex<Vec<discovery::Found>>,
     /// Facts for "Copy support details": what the camera said, the last error.
@@ -87,13 +97,32 @@ impl Engine {
         let _ = self.hub.send(Out::Text(v.to_string().into()));
     }
 
+    /// The app tells the engine who it is, and how to restart it.
+    pub fn set_app(&self, version: String, restart: Box<dyn Fn() + Send + Sync>) {
+        let mut a = self.app.lock().unwrap();
+        a.version = version;
+        a.restart = Some(restart);
+    }
+
+    /// An update has been downloaded and installed: it runs after a restart.
+    pub fn update_ready(&self, version: String) {
+        self.app.lock().unwrap().ready = Some(version.clone());
+        self.send(json!({"t": "update", "version": version}));
+    }
+
+    pub fn restart(&self) {
+        if let Some(r) = &self.app.lock().unwrap().restart {
+            r();
+        }
+    }
+
     pub fn note(&self, key: &str, v: Value) {
         self.diag.lock().unwrap().insert(key.into(), v);
     }
 
     pub fn diagnostics(&self) -> Value {
         let mut d = self.diag.lock().unwrap().clone();
-        d.insert("version".into(), json!(env!("CARGO_PKG_VERSION")));
+        d.insert("version".into(), json!(self.app.lock().unwrap().version));
         d.insert("os".into(), json!(format!("{} {}", std::env::consts::OS, std::env::consts::ARCH)));
         d.insert("status".into(), serde_json::to_value(&*self.status.lock().unwrap()).unwrap_or_default());
         Value::Object(d)
@@ -139,6 +168,8 @@ impl Engine {
             "folder": store.dir.to_string_lossy(),
             "share": *self.share.lock().unwrap(),
             "usb": *self.usb.lock().unwrap(),
+            "appVersion": self.app.lock().unwrap().version,
+            "update": self.app.lock().unwrap().ready,
             "platform": std::env::consts::OS,
         })
     }
@@ -164,6 +195,7 @@ pub async fn start(config: Config) -> anyhow::Result<(Arc<Engine>, SocketAddr)> 
         share_task: Mutex::new(None),
         diag: Mutex::new(Default::default()),
         usb: Mutex::new(vec![]),
+        app: Mutex::new(AppInfo { version: env!("CARGO_PKG_VERSION").into(), ..Default::default() }),
     });
     tokio::spawn(camera::run(engine.clone(), rx));
     tokio::spawn(watch_usb(engine.clone()));

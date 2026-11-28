@@ -495,6 +495,7 @@ async fn handle(ctx: &Ctx, v: Value) {
             e.publish_shot(&shot);
         }
         "share" => share(e, v.get("on").and_then(|b| b.as_bool()).unwrap_or(false)).await,
+        "restart" => e.restart(),
         _ => {}
     }
 }

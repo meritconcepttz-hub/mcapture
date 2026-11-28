@@ -1,23 +1,44 @@
-# Builds mCapture.dmg on GitHub's Macs and attaches it to a release.
-# Runs for every tag v* (e.g. v0.1.0), or by hand from the Actions tab.
+# Builds mCapture for the Mac on GitHub's Macs, whenever the app's code changes on main
+# (or by hand from the Actions tab), and publishes it.
 #
-# Without signing secrets the app is signed ad hoc: the first time it opens, macOS asks you to
-# allow it once (System Settings > Privacy & Security > Open Anyway). With these secrets it is
-# signed with the Developer ID and notarized, and opens with no warning:
-#   APPLE_CERTIFICATE (the .p12, base64), APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY,
-#   APPLE_ID, APPLE_PASSWORD (an app-specific password), APPLE_TEAM_ID
+# Every build gets a higher version: the major.minor in src-tauri/tauri.conf.json and this
+# workflow's run number (0.2.7, 0.2.8, ...), so installed copies always see it as an update.
+#
+# What it publishes:
+#   - mCapture.dmg on this repository's release (private: for the team, signed in to GitHub)
+#   - with RELEASES_TOKEN set, the same release on the public meritconcepttz-hub/mcapture-releases
+#     (installers only), which installed copies update from, and which mSuite for Mac reads
+#
+# Secrets:
+#   TAURI_SIGNING_PRIVATE_KEY   signs updates; the app only installs updates signed by it
+#   RELEASES_TOKEN              a token that may write to mcapture-releases
+#   APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY (Developer ID),
+#   APPLE_ID, APPLE_PASSWORD, APPLE_TEAM_ID (notarization): optional, removes the first-open warning
 name: Mac app
 
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
+    paths:
+      - "crates/**"
+      - "ui/**"
+      - "src-tauri/**"
+      - "Cargo.lock"
+      - "Cargo.toml"
+      - "package-lock.json"
+      - ".github/workflows/mac.yml"
   workflow_dispatch:
+
+# A newer push replaces a build still running.
+concurrency:
+  group: mac-app
+  cancel-in-progress: true
 
 permissions:
   contents: write
 
 jobs:
-  dmg:
+  build:
     runs-on: macos-15
     timeout-minutes: 60
     steps:
@@ -40,8 +61,18 @@ jobs:
           npm ci --no-fund --no-audit
           npm --prefix ui ci --no-fund --no-audit
 
+      - name: Work out the version
+        id: v
+        run: |
+          BASE="$(node -p "require('./src-tauri/tauri.conf.json').version")"
+          VERSION="$(echo "$BASE" | cut -d. -f1-2).${{ github.run_number }}"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Building mCapture $VERSION"
+
       - name: Build mCapture.app and mCapture.dmg (Apple Silicon and Intel)
         env:
+          VERSION: ${{ steps.v.outputs.version }}
+          SECRET_UPDATER_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           SECRET_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           SECRET_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           SECRET_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
@@ -49,44 +80,73 @@ jobs:
           SECRET_APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           SECRET_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
-          # Only hand Tauri the signing settings that are actually set.
+          CONFIG="{\"version\":\"$VERSION\"}"
+          # Signed update files, only when the signing key is there.
+          if [ -n "$SECRET_UPDATER_KEY" ]; then
+            export TAURI_SIGNING_PRIVATE_KEY="$SECRET_UPDATER_KEY" TAURI_SIGNING_PRIVATE_KEY_PASSWORD=""
+            CONFIG="{\"version\":\"$VERSION\",\"bundle\":{\"createUpdaterArtifacts\":true}}"
+            echo "Making signed update files"
+          fi
           if [ -n "$SECRET_CERTIFICATE" ]; then
             export APPLE_CERTIFICATE="$SECRET_CERTIFICATE" APPLE_CERTIFICATE_PASSWORD="$SECRET_CERTIFICATE_PASSWORD" APPLE_SIGNING_IDENTITY="$SECRET_SIGNING_IDENTITY"
-            echo "Signing with the Developer ID"
             if [ -n "$SECRET_APPLE_ID" ]; then
               export APPLE_ID="$SECRET_APPLE_ID" APPLE_PASSWORD="$SECRET_APPLE_PASSWORD" APPLE_TEAM_ID="$SECRET_TEAM_ID"
-              echo "and notarizing with Apple"
             fi
-          else
-            echo "No Developer ID set: signing ad hoc"
           fi
-          npx tauri build --target universal-apple-darwin --bundles app,dmg
+          npx tauri build --target universal-apple-darwin --bundles app,dmg --config "$CONFIG"
 
-      - name: Name the disk image
-        id: dmg
+      - name: Gather what to publish
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
         run: |
-          VERSION="$(node -p "require('./src-tauri/tauri.conf.json').version")"
-          SRC="$(ls target/universal-apple-darwin/release/bundle/dmg/*.dmg | head -1)"
+          OUT=target/universal-apple-darwin/release/bundle
           mkdir -p dist
-          cp "$SRC" dist/mCapture.dmg
-          cp "$SRC" "dist/mCapture-$VERSION.dmg"
-          shasum -a 256 dist/mCapture.dmg
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          cp "$(ls $OUT/dmg/*.dmg | head -1)" dist/mCapture.dmg
+          cp dist/mCapture.dmg "dist/mCapture-$VERSION.dmg"
+          # For mSuite for Mac: a zip of the app and the feed it reads.
+          ditto -c -k --keepParent "$OUT/macos/mCapture.app" "dist/mCapture_mSuite_$VERSION.zip"
+          SIZE="$(du -h "dist/mCapture_mSuite_$VERSION.zip" | cut -f1 | xargs)B"
+          SHA="$(shasum -a 256 "dist/mCapture_mSuite_$VERSION.zip" | cut -d' ' -f1)"
+          printf '{"version":"%s","file":"mCapture_mSuite_%s.zip","sha256":"%s","size":"%s"}\n' "$VERSION" "$VERSION" "$SHA" "$SIZE" > dist/msuite-latest.json
+          # For the app's own updater: the signed archive and latest.json.
+          if [ -f "$OUT/macos/mCapture.app.tar.gz.sig" ]; then
+            cp "$OUT/macos/mCapture.app.tar.gz" dist/mCapture.app.tar.gz
+            SIG="$(cat "$OUT/macos/mCapture.app.tar.gz.sig")"
+            URL="https://github.com/meritconcepttz-hub/mcapture-releases/releases/download/v$VERSION/mCapture.app.tar.gz"
+            node -e '
+              const [v, sig, url] = process.argv.slice(1);
+              const p = { signature: sig, url };
+              require("fs").writeFileSync("dist/latest.json", JSON.stringify({
+                version: v, notes: "mCapture " + v, pub_date: new Date().toISOString(),
+                platforms: { "darwin-aarch64": p, "darwin-x86_64": p, "darwin-aarch64-app": p, "darwin-x86_64-app": p },
+              }, null, 2));
+            ' "$VERSION" "$SIG" "$URL"
+          fi
+          ls -la dist
 
       - uses: actions/upload-artifact@v4
         with:
-          name: mCapture-${{ steps.dmg.outputs.version }}-dmg
-          path: dist/mCapture.dmg
+          name: mCapture-${{ steps.v.outputs.version }}
+          path: dist/
 
-      - name: Attach it to the release
+      - name: Publish for the team (this repository)
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.dmg.outputs.version }}
+          VERSION: ${{ steps.v.outputs.version }}
         run: |
-          TAG="v$VERSION"
-          NOTES="Download **mCapture.dmg**, open it and drag mCapture to Applications. The first time it opens, macOS may ask you to allow it: System Settings > Privacy & Security > Open Anyway."
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/mCapture.dmg "dist/mCapture-$VERSION.dmg" --clobber
-          else
-            gh release create "$TAG" dist/mCapture.dmg "dist/mCapture-$VERSION.dmg" --title "mCapture $VERSION" --notes "$NOTES" --latest
+          gh release create "v$VERSION" dist/mCapture.dmg "dist/mCapture-$VERSION.dmg" \
+            --title "mCapture $VERSION" --latest \
+            --notes "Download **mCapture.dmg**, open it and drag mCapture to Applications. Installed copies update themselves."
+
+      - name: Publish for updates (mcapture-releases)
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::notice::RELEASES_TOKEN is not set: installed copies will not see this update yet (INSTALL.md, Updates)."
+            exit 0
           fi
+          gh release create "v$VERSION" dist/* --repo meritconcepttz-hub/mcapture-releases \
+            --title "mCapture $VERSION" --latest \
+            --notes "Download **mCapture.dmg**, open it and drag mCapture to Applications. Installed copies update themselves."

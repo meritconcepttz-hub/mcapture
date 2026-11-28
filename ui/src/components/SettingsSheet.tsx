@@ -27,6 +27,8 @@ export function SettingsSheet({ open, onClose }: { open: boolean; onClose: () =>
   const settings = useApp((s) => s.settings);
   const folder = useApp((s) => s.folder);
   const platform = useApp((s) => s.platform);
+  const appVersion = useApp((s) => s.appVersion);
+  const update = useApp((s) => s.update);
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     if (open) ref.current?.showModal();
@@ -69,6 +71,10 @@ export function SettingsSheet({ open, onClose }: { open: boolean; onClose: () =>
       <div className="panel-label">Where shots are saved</div>
       <p className="sharelink">{folder}</p>
       <p className="panel-note">Stars and rejects reach Lightroom from the .xmp file beside each raw, and favourites as the keyword Favourite.</p>
+      <div className="panel-label">Updates</div>
+      <p className="panel-note" style={{ marginTop: 0 }}>
+        Version {appVersion || "unknown"}. mCapture updates itself: new versions install in the background{update ? `, and ${update} is ready for a restart.` : "."}
+      </p>
       <div className="panel-label">Help</div>
       <button
         className="link"

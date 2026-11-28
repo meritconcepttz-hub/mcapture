@@ -39,6 +39,7 @@ export function App() {
       {role === "operator" && <Sidebar onSettings={() => setSettings(true)} onShare={() => setShare(true)} />}
       <main>
         <Bar onMenu={() => setSide(true)} />
+        {role === "operator" && <UpdateBar />}
         <Viewer />
         <Readout />
         <Filmstrip />
@@ -53,6 +54,26 @@ export function App() {
       </div>
       {role === "operator" && <SettingsSheet open={settings} onClose={() => setSettings(false)} />}
       {role === "operator" && <ShareSheet open={share} onClose={() => setShare(false)} />}
+    </div>
+  );
+}
+
+/** A newer version is installed: offer the restart, never force it. */
+function UpdateBar() {
+  const update = useApp((s) => s.update);
+  const [later, setLater] = useState(false);
+  if (!update || later) return null;
+  return (
+    <div className="updatebar" role="status">
+      <span>
+        mCapture {update} is installed. Restart to use it, or it starts next time you open mCapture.
+      </span>
+      <button className="btn outline small" onClick={() => setLater(true)}>
+        Later
+      </button>
+      <button className="btn small" onClick={() => send({ t: "restart" })}>
+        Restart now
+      </button>
     </div>
   );
 }

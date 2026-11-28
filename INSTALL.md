@@ -11,6 +11,23 @@ It runs on Apple Silicon and Intel Macs with macOS 13 or later.
 
 The warning in step 3 goes away once the Mac app is signed with the company's Developer ID: add the signing secrets listed at the top of `.github/workflows/mac.yml`.
 
+### Updates
+
+mCapture updates itself. It checks when it opens and every three hours, installs a new version quietly, and offers **Restart now** (or it starts the next time you open mCapture). Every change to the app's code is built and published as a new version by GitHub (`.github/workflows/mac.yml`).
+
+For that, the builds need a public place to publish to and two secrets, set up once:
+
+1. Create a **public** repository named `mcapture-releases` under meritconcepttz-hub, empty. It holds installers only, like `mnotch-releases`.
+2. Create a token that can publish there: on GitHub, **Settings › Developer settings › Personal access tokens › Fine-grained tokens › Generate new token**. Resource owner **meritconcepttz-hub**, repository access **Only select repositories › mcapture-releases**, permission **Contents: Read and write**. Copy the token.
+3. In https://github.com/meritconcepttz-hub/mcapture/settings/secrets/actions add:
+
+   | Name | Value |
+   | --- | --- |
+   | `RELEASES_TOKEN` | the token from step 2 |
+   | `TAURI_SIGNING_PRIVATE_KEY` | the whole text of `mcapture-updater.key` (the update signing key) |
+
+Keep a copy of the signing key somewhere safe, such as a password manager. Installed copies accept only updates signed with it; with a new key, everyone has to download mCapture once more by hand.
+
 ## On an iPad
 
 Apple only lets apps onto an iPad through the App Store or TestFlight. mCapture goes through TestFlight. You set it up once, in a browser, and after that every new version arrives like an App Store update.

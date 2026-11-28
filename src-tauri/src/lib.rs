@@ -25,7 +25,10 @@ fn folders(app: &tauri::App) -> tauri::Result<(PathBuf, PathBuf)> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(desktop)]
+    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    builder
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let (root, data) = folders(app)?;
@@ -44,6 +47,11 @@ pub fn run() {
                 }
             })
             .map_err(|e| anyhow::anyhow!("mCapture could not start: {e}"))?;
+            // The engine knows the app's version, and how to restart it once an update is in.
+            let handle = app.handle().clone();
+            engine.set_app(app.package_info().version.to_string(), Box::new(move || handle.restart()));
+            #[cfg(desktop)]
+            keep_updated(app.handle().clone(), engine.clone());
             app.manage(engine);
 
             let url: tauri::Url = format!("http://{addr}/").parse().expect("engine address");
@@ -75,4 +83,29 @@ pub fn run() {
         })
         .run(tauri::generate_context!())
         .expect("error while running mCapture");
+}
+
+/// Updates arrive by themselves: a check shortly after launch and every three
+/// hours. A newer version is downloaded and installed quietly (signed, and
+/// checked against the key in tauri.conf.json); the window then offers a
+/// restart, and the next launch runs it anyway. Nothing restarts mid-shoot.
+#[cfg(desktop)]
+fn keep_updated(app: tauri::AppHandle, engine: std::sync::Arc<engine::Engine>) {
+    use std::time::Duration;
+    use tauri_plugin_updater::UpdaterExt;
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(20)).await;
+        loop {
+            if let Ok(updater) = app.updater() {
+                if let Ok(Some(update)) = updater.check().await {
+                    let version = update.version.clone();
+                    if update.download_and_install(|_, _| {}, || {}).await.is_ok() {
+                        engine.update_ready(version);
+                        return;
+                    }
+                }
+            }
+            tokio::time::sleep(Duration::from_secs(3 * 3600)).await;
+        }
+    });
 }
