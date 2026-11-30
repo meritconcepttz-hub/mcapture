@@ -162,6 +162,9 @@ function ShotInfo({ shot }: { shot: Shot }) {
                 <Item onSelect={() => openIn("affinity", shot.id)}>Affinity</Item>
               </Popup>
             </>
+          ) : platform === "ios" ? (
+            // The app's own window cannot save a download; the shot is already in Files.
+            <p className="panel-note">Saved in the Files app: On My iPad › mCapture.</p>
           ) : (
             <a className="btn outline" href={media(shot, "original")} download>
               Save {shot.files[0].name.split(".").pop()}

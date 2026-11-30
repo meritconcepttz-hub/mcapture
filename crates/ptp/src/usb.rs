@@ -55,9 +55,13 @@ mod apple {
     use objc2_core_graphics::CGImage;
     use objc2_foundation::{NSArray, NSData, NSDictionary, NSError};
     use objc2_image_capture_core::{
-        ICAuthorizationStatus, ICAuthorizationStatusAuthorized, ICCameraDevice, ICCameraDeviceDelegate, ICCameraItem, ICDevice, ICDeviceBrowser,
-        ICDeviceBrowserDelegate, ICDeviceDelegate, ICDeviceLocationTypeMask, ICDeviceTypeMask,
+        ICCameraDevice, ICCameraDeviceDelegate, ICCameraItem, ICDevice, ICDeviceBrowser, ICDeviceBrowserDelegate, ICDeviceDelegate,
+        ICDeviceLocationTypeMask, ICDeviceTypeMask,
     };
+    #[cfg(target_os = "ios")]
+    use objc2::sel;
+    #[cfg(target_os = "ios")]
+    use objc2_image_capture_core::{ICAuthorizationStatus, ICAuthorizationStatusAuthorized};
 
     use crate::ptpip::{Progress, Response};
     use crate::transport::BoxFut;
@@ -213,16 +217,21 @@ mod apple {
             let delegate: Retained<Delegate> = msg_send![Delegate::alloc(), init];
             browser.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
             browser.setBrowsedDeviceTypeMask(ICDeviceTypeMask(ICDeviceTypeMask::Camera.0 | ICDeviceLocationTypeMask::Local.0));
-            // Sending commands to a camera needs the person's permission (asked once).
-            let ask = RcBlock::new(|status: NonNull<ICAuthorizationStatus>| {
-                let ok = status.as_ref().isEqualToString(ICAuthorizationStatusAuthorized);
-                if !ok {
-                    if let Some(w) = WATCH.get() {
-                        let _ = w.tx.send(UsbEvent::Denied);
+            // On iPad, sending commands to a camera needs the person's permission (asked
+            // once). macOS and the iPad simulator have no such call: making it there
+            // crashes the app.
+            #[cfg(target_os = "ios")]
+            if browser.respondsToSelector(sel!(requestControlAuthorizationWithCompletion:)) {
+                let ask = RcBlock::new(|status: NonNull<ICAuthorizationStatus>| {
+                    let ok = status.as_ref().isEqualToString(ICAuthorizationStatusAuthorized);
+                    if !ok {
+                        if let Some(w) = WATCH.get() {
+                            let _ = w.tx.send(UsbEvent::Denied);
+                        }
                     }
-                }
-            });
-            browser.requestControlAuthorizationWithCompletion(&ask);
+                });
+                browser.requestControlAuthorizationWithCompletion(&ask);
+            }
             browser.start();
             let _ = KEEP.set(OnMain((browser, delegate)));
         });

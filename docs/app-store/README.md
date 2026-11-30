@@ -55,7 +55,7 @@ SHARE WITH THE CLIENT
 
 For product, food, portrait, headshot, hospitality, architecture and landscape work.
 
-Works with Nikon Z mirrorless cameras with Wi-Fi or USB (tested with the Nikon ZR and Z 7II). Part of mSuite by Merit Concept.
+Works with Nikon Z mirrorless cameras with Wi-Fi or USB. Part of mSuite by Merit Concept.
 
 Nikon is a trademark of Nikon Corporation. mCapture is made by Merit Concept and is not affiliated with Nikon.
 

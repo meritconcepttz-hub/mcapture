@@ -90,7 +90,7 @@ img { display: block; }
 
 /* ---------------------------------------------------------------- layout */
 
-.app { --side-w: 232px; display: grid; grid-template-columns: var(--side-w) minmax(0, 1fr); height: 100dvh; }
+.app { --side-w: 232px; --safe-top: env(safe-area-inset-top, 0px); display: grid; grid-template-columns: var(--side-w) minmax(0, 1fr); height: 100dvh; }
 .app.with-panel { grid-template-columns: var(--side-w) minmax(0, 1fr) 300px; }
 .app.role-client { grid-template-columns: minmax(0, 1fr); }
 .app.role-client.with-panel { grid-template-columns: minmax(0, 1fr) 300px; }
@@ -105,7 +105,7 @@ main > .viewer { flex: 1; }
   border-right: 1px solid hsl(var(--sidebar-border));
   padding: 16px 10px 12px;
 }
-.in-app .side { padding-top: 52px; }
+.in-app .side { padding-top: calc(52px + var(--safe-top)); }
 .brand { display: flex; align-items: center; gap: 0.42em; font-size: 19px; font-weight: 600; letter-spacing: -0.02em; padding: 0 10px 8px; }
 .brand-icon { width: 1.4em; height: 1.4em; flex: none; }
 .side-scroll { flex: 1; min-height: 0; overflow-y: auto; }
@@ -181,8 +181,8 @@ select.pick { height: 30px; width: 100%; border-radius: 8px; border: 1px solid h
 
 /* ---------------------------------------------------------------- bar */
 
-.bar { display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 12px 0 16px; background: hsl(var(--card)); border-bottom: 1px solid hsl(var(--border)); }
-.in-app .bar { height: 52px; }
+.bar { display: flex; align-items: center; gap: 10px; height: calc(48px + var(--safe-top)); padding: var(--safe-top) 12px 0 16px; background: hsl(var(--card)); border-bottom: 1px solid hsl(var(--border)); }
+.in-app .bar { height: calc(52px + var(--safe-top)); }
 .bar-title { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; font-weight: 500; white-space: nowrap; overflow: hidden; }
 .bar-title .t { overflow: hidden; text-overflow: ellipsis; }
 .bar-title .dim { font-weight: 400; font-size: 13px; }
@@ -353,7 +353,7 @@ button.rv[aria-expanded="true"] { background: hsl(var(--accent)); }
 /* ---------------------------------------------------------------- panel */
 
 .panel-side { min-height: 0; overflow-y: auto; background: hsl(var(--sidebar-background)); border-left: 1px solid hsl(var(--sidebar-border)); padding: 16px 16px 40px; }
-.in-app .panel-side { padding-top: 20px; }
+.in-app .panel-side { padding-top: calc(20px + var(--safe-top)); }
 .panel-name { font-weight: 600; overflow-wrap: anywhere; display: flex; justify-content: space-between; gap: 10px; }
 .panel-name span { font-weight: 400; font-size: 12px; color: hsl(var(--muted-foreground)); }
 .panel-label { font-size: 12px; color: hsl(var(--muted-foreground)); margin: 18px 0 6px; }
@@ -390,7 +390,7 @@ button.rv[aria-expanded="true"] { background: hsl(var(--accent)); }
 
 /* ---------------------------------------------------------------- toasts */
 
-.toasts { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); display: grid; gap: 6px; z-index: 60; pointer-events: none; width: min(460px, 100% - 32px); }
+.toasts { position: fixed; top: calc(64px + var(--safe-top)); left: 50%; transform: translateX(-50%); display: grid; gap: 6px; z-index: 60; pointer-events: none; width: min(460px, 100% - 32px); }
 .toast { padding: 10px 14px; border-radius: 10px; background: hsl(var(--popover)); border: 1px solid hsl(var(--border)); box-shadow: 0 16px 40px -16px rgb(0 0 0 / 0.45); font-size: 13px; animation: toast-in 0.18s ease-out; display: flex; gap: 8px; align-items: center; }
 .toast::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: hsl(var(--muted-foreground)); flex: none; }
 .toast-ok::before { background: hsl(var(--status-green)); }
@@ -423,7 +423,8 @@ a.suite-row:hover, .suite-row[aria-current] { background: hsl(var(--accent)); }
 
 @media (max-width: 1100px) {
   .app.with-panel { grid-template-columns: var(--side-w) minmax(0, 1fr); }
-  .panel-side { position: fixed; top: 48px; right: 0; bottom: 0; width: 300px; z-index: 30; box-shadow: -20px 0 40px -20px rgb(0 0 0 / 0.5); }
+  .in-app .panel-side { padding-top: 20px; }
+  .panel-side { position: fixed; top: calc(48px + var(--safe-top)); right: 0; bottom: 0; width: 300px; z-index: 30; box-shadow: -20px 0 40px -20px rgb(0 0 0 / 0.5); }
 }
 @media (max-width: 860px) {
   .app, .app.with-panel { grid-template-columns: minmax(0, 1fr); }

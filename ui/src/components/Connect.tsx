@@ -54,7 +54,7 @@ export function Connect() {
   return (
     <div className="empty">
       <h1>Connect your camera</h1>
-      <p className="lead">Plug the camera in with a USB-C cable, or turn on its Wi-Fi connection to this computer. It appears here.</p>
+      <p className="lead">Plug the camera in with a USB-C cable, or turn on its Wi-Fi connection to this device. It appears here.</p>
       {status.phase === "error" && <p className="error" role="alert">{status.error}</p>}
       <div className="cams">
         {found.map((c) => (
@@ -108,7 +108,7 @@ export function Connect() {
             Away from Wi-Fi, choose <b>Direct connection to computer</b> instead and join the network the camera shows.
           </li>
           <li>
-            When the camera says <b>Start pairing</b> and asks for the Wireless Transmitter Utility, leave it on that screen: mCapture does the pairing. The camera appears above in a few seconds. Click it, check the code matches, click <b>Yes, pair</b> and press OK on the camera.
+            When the camera says <b>Start pairing</b> and asks for the Wireless Transmitter Utility, leave it on that screen: mCapture does the pairing. The camera appears above in a few seconds. Choose it, check the code matches, choose <b>Yes, pair</b> and press OK on the camera.
           </li>
           <li>From then on, switch the camera's profile on (it shows in green) and mCapture connects by itself.</li>
         </ol>

@@ -49,7 +49,10 @@
       "entitlements": "Entitlements.plist"
     },
     "iOS": {
-      "minimumSystemVersion": "16.0"
+      "minimumSystemVersion": "16.0",
+      "frameworks": [
+        "ImageCaptureCore"
+      ]
     }
   },
   "plugins": {
